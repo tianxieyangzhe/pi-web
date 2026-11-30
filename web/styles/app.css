@@ -26,7 +26,7 @@ textarea { font: inherit; }
 
 .sidebar__nav { min-height: 0; overflow: auto; padding: 8px; }
 .sidebar__footer { display: grid; gap: 6px; padding: 10px 12px; border-top: 1px solid #e4e4e7; }
-.nav-row { display: flex; align-items: center; gap: 2px; }
+.nav-row { display: flex; min-width: 0; align-items: center; gap: 2px; }
 
 .sidebar__label, .eyebrow { color: #a1a1aa; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .sidebar__label { padding: 8px; }
@@ -355,7 +355,8 @@ textarea:focus-visible, input:focus-visible, select:focus-visible, summary:focus
 .sidebar__footer { margin-top: auto; }
 .nav-row .project-link { flex: 1; min-width: 0; }
 .navigation-running-count { flex-shrink: 0; color: #0369a1; font-size: 10px; font-weight: 500; white-space: nowrap; }
-.project-nav-entry { display: grid; gap: 2px; margin: 2px 0; }
+.project-nav-entry { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 2px 0; }
+.nav-row .project-link > .truncate { flex: 1 1 0%; min-width: 0; }
 
 .project-sessions { display: grid; gap: 2px; max-height: 240px; overflow: auto; margin: 0 0 7px 18px; padding: 3px 4px 4px 10px; border-left: 1px solid rgb(190 218 198 / 21%); }
 .project-session-link { text-align: left; }
