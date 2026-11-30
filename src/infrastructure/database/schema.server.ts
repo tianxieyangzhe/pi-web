@@ -1,0 +1,15 @@
+import {existsSync,readFileSync} from "node:fs";
+import {join} from "node:path";
+const packagedRoot=join(process.cwd(),"runtime/database");
+const schemaRoot=existsSync(packagedRoot)?packagedRoot:join(process.cwd(),"src/infrastructure/database");
+const read=(name:string)=>readFileSync(join(schemaRoot,name),"utf8");
+export const roleSchema=read("role-schema.sql");
+export const coreSchema=read("core-schema.sql");
+export const workspaceSchema=read("workspace-schema.sql");
+export const targetSchema=coreSchema+roleSchema+workspaceSchema;
+export const imageSchema=read("image-schema.sql");
+export const imageTargetSchema=targetSchema+imageSchema;
+export const previousImageTargetSchema=targetSchema+read("image-schema-v1.sql");
+export const usersSchema=read("users-schema.sql");
+export const guestSessionsSchema=read("guest-sessions-schema.sql");
+export const usersTargetSchema=imageTargetSchema+usersSchema+guestSessionsSchema;
