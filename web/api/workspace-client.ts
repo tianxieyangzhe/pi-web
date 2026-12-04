@@ -21,7 +21,6 @@ export const workspaceApi={
   deleteSession:(id:string,sid:string)=>request<{deleted:boolean;sessionId:string}>(session(id,sid),'DELETE'),
   messages:(id:string,sid:string)=>request<SessionTree>(`${session(id,sid)}/messages`),
   action:(id:string,sid:string,action:string,body?:unknown)=>request<WorkspaceSessionDTO>(`${session(id,sid)}/${action}`,'POST',body),
-  recover:(id:string,sid:string,action:'inspect'|'acknowledge-unknown')=>request<{pending:Array<{key:string;hash:string}>;sessionId:string}>(`${session(id,sid)}/recover`,'POST',{action}),
   models:(id:string,sid:string,lease?:string)=>request<import('../../src/domain/session-tools').SessionModelView>(`${session(id,sid)}/models`,'GET',undefined,lease?{'x-session-lease-id':lease}:{}),
   switchModel:(id:string,sid:string,provider:string,modelId:string,lease:string,thinkingLevel?:import('../../src/domain/session-tools').SessionThinkingLevel)=>request<import('../../src/domain/session-tools').SessionModelView>(`${session(id,sid)}/model`,'PUT',{provider,modelId,thinkingLevel},{'x-session-lease-id':lease}),
   context:(id:string,sid:string)=>request<NativeContextInspection>(`${session(id,sid)}/context`),

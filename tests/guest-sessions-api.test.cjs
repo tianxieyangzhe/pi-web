@@ -30,7 +30,6 @@ test('guest project/workspace Session APIs persist only private guest rows, bind
     const { createCatalogService } = require('../src/application/catalog-service.ts');
     const { createProjectSessionService } = require('../src/application/project-session-service.ts');
     const { createSessionExecutionService } = require('../src/application/session-execution-service.ts');
-    const { createProjectOperationStore } = require('../src/infrastructure/projects/operation-journal.server.ts');
     const { withUserRequest } = require('../src/application/user-actor.ts');
     const { createApplicationEventQueries } = require('../src/infrastructure/database/application-event-queries.ts');
     const preparedTools = [];
@@ -54,9 +53,8 @@ test('guest project/workspace Session APIs persist only private guest rows, bind
     const first = await management.create(admin.cookie, { name: 'Guest A', password: '123456', projectIds: [p.id], workspaceIds: [w.id] });
     const second = await management.create(admin.cookie, { name: 'Guest B', password: '123456' });
     const catalog = createCatalogService({ projects, agents: { list: () => [] }, mcps: { list: () => [] }, normalizeProjectRoot: value => value });
-    const operations = createProjectOperationStore(join(f.root, 'journal'));
-    const projectApi = createProjectSessionService({ projects, sessions, operations });
-    const execution = createSessionExecutionService({ projects, sessions, catalog, runtime: f.runtime, operations });
+    const projectApi = createProjectSessionService({ projects, sessions });
+    const execution = createSessionExecutionService({ projects, sessions, catalog, runtime: f.runtime });
     const as = (cookie, action) => withUserRequest(new Request('http://localhost/api', { headers: { cookie: 'user_auth=' + cookie } }), action);
     const oldProject = as(admin.cookie, () => projectApi.create(p.id, { purpose: 'Administrator' }, 'same-key'));
     const oldWorkspace = await as(admin.cookie, () => f.service.createSession(w.id, { purpose: 'Administrator' }, 'same-key'));
@@ -91,9 +89,8 @@ test('guest project/workspace Session APIs persist only private guest rows, bind
     // on the server. Even explicit false is a forbidden tool override.
     const { createSessionToolsService } = require('../src/application/session-tools-service.ts');
     const evidence = { entryIds: [], requests: [] };
-    f.runtime.operationEvidence = () => evidence;
     const accepted = [];
-    const messageApi = createSessionToolsService({ projects, sessions, runtime: f.runtime, operations, catalog, prepareTools,
+    const messageApi = createSessionToolsService({ projects, sessions, runtime: f.runtime, catalog, prepareTools,
       assertWritable() {}, present: value => value,
       execution: { assertLease: execution.assertLease, hasLease: execution.hasLease, deleteSession: execution.deleteSession,
         accept(id, content, references, settle, webSearch, toolSearch, tools) {
@@ -180,7 +177,7 @@ test('guest project/workspace Session APIs persist only private guest rows, bind
       legacy.exec(require('../src/infrastructure/database/schema.server.ts').targetSchema + userSchema); initializeAdmin(legacy);
       const legacyProjects = createProjectRepository(legacy), legacySessions = createSessionRepository(legacy);
       legacy.prepare('INSERT INTO projects SELECT ?,?,?,?,?,?,?,?').run(p.id, 'P', null, 'code', f.a, 'active', p.createdAt, p.updatedAt);
-      const legacyApi = createProjectSessionService({ projects: legacyProjects, sessions: legacySessions, operations: createProjectOperationStore(join(f.root, 'legacy-journal')) });
+      const legacyApi = createProjectSessionService({ projects: legacyProjects, sessions: legacySessions });
       const guestAgain = await auth.login({ name: second.name, password: '123456', clientId: randomBytes(32).toString('base64url') });
       assert.throws(() => as(guestAgain.cookie, () => legacyApi.list(p.id)), { code: 'SCHEMA_INCOMPATIBLE', status: 409 });
       assert.throws(() => as(guestAgain.cookie, () => legacyApi.create(p.id, {}, 'legacy-key')), { code: 'SCHEMA_INCOMPATIBLE', status: 409 });

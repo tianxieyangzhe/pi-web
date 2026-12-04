@@ -32,7 +32,7 @@ export type Mcp = {
 
 export type AgentDefinition = {
   format?: 2|3|4;
-  systemPromptMode?: 'inherit'|'replace';
+  systemPromptMode?: 'inherit'|'replace'|'empty';
   mode?: "generated"|"custom";
   scope?: "global"|"project"|"workspace";
   systemPrompt?: string;

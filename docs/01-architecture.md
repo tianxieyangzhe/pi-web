@@ -1,5 +1,15 @@
 # 01｜架构：模型与 Pi 的归属
 
+RECENT-001｜沿用普通预置Project和现有项目会话全链路，application/recent-project-service显式准备资源；infrastructure负责子目录和固定身份记录/版本写入。目录为applicationConfigRoot/daily，固定ID区分预置而非路径/名称猜测。Pi每个Session独立、cwd严格恢复；增加显式empty提示词模式，工具装配独立。复用ProjectNavigation/SessionList/ProjectSessionView/现有Button与选择弹窗，不复制会话引擎。
+
+PSES-023：移除不执行逻辑的src/proxy.ts，消息请求直接进入Route Handler，避免Next Proxy默认10MB缓冲截断base64 JSON。认证与同源校验仍由application/protocol负责；jsonBody按既有MAX_MESSAGE_BODY_BYTES流式限额读取，不新增模型、Pi调用或中间缓冲层。
+
+FILE-006：application/admin-file-service核验管理员身份，bootstrap装配infrastructure/projects/admin-files，协议只分派预览/下载/打开。复用FilePreviewPane及文件DTO，无新组件，不调用Pi，不改变会话身份。
+
+CONTEXT-VIEW-001：application沿用native-context-service与Workspace服务核验归属，通过PiContextPort.readContextContent只读当前句柄。infrastructure/pi同步复制AgentSession.systemPrompt、messages和state.tools声明字段，不调用refreshContext、restore、prompt或扩展事件，不持久化或捕获请求。cwd/nativeRef/session文件与Pi归属不变。已检索官方AI Elements Code Block（https://elements.ai-sdk.dev/components/code-block），其代码高亮不含上下文分区及按需挂载；复用SessionInspection、Disclosure、Button和pre实现web/workspace/inspector/session-context-content.tsx，统一组件支持此语义时复核。
+
+OPERATION-JOURNAL-REMOVE-001：按用户要求，删除项目与Workspace操作证据日志的基础设施实现、端口和所有调用，不采集operationEvidence，不拥有额外Pi transcript。应用只保留进程内请求保护、运行互斥与连接租约；Pi SDK继续维护唯一原生历史。持久事实见02、Workspace专属事实见06，接口见03。
+
 SDK-001：Pi SDK依赖基线升级至@earendil-works/pi-coding-agent 1.7.0，同源pi-ai/pi-agent-core由锁文件解析并核对。沿用现有infrastructure/pi适配、Session归属、cwd/nativeRef/原生文件与恢复身份，不新增模型、表、HTTP API或页面能力。1.6～1.7移除的旧notice/遥测方法不再可用，应用不得依赖它们；供应商及工具行为跟随SDK原生修复，既有权限与幂等门禁保留。不改SDK源码，不自动迁移或改写用户历史，不调用真实模型；类型检查和相关受控API验证通过后记录验收，部署另行授权。
 
 PERF-002：按用户最新反馈优先保证开发API增量编译速度，恢复Next默认filesystem缓存、MemoryWithGcCachePlugin编译代数、并行度及闲置页面保留策略；不再通过关闭/缩减缓存换取内存。保留HMR、源码映射、manifest原子替换、仅生产构建的Office依赖追踪，以及仅开发的服务端大依赖外置；生产打包配置不变，npm run memory继续只读观测RSS。用户允许改动完成后重启本地开发服务查看效果，不扩展为迁移或213部署授权。重启不删除缓存/历史数据，不自动重发会话操作；按原启动规则重置临时登录状态，用户需重新登录。验证配置恢复、实际启动、页面及auth/session只读响应，分别记录冷编译与暖请求耗时，不以暖请求耗时证明HMR编译性能；实际持续开发内存/速度仍待观察。
@@ -16,7 +26,7 @@ USER-031：访客独立Session的需求、单表guest_sessions模型、Pi归属�
 FILE-005 / INPUT-001：复用FilePreviewPane、Button、contentEditable及Blob生命周期，不新增可见组件体系。文件流和系统文件管理器调用位于infrastructure，application核验归属，route只装配。不调用Pi，不改cwd、nativeRef、session文件或恢复身份。
 
 TOOLS-001～012：Office文档工具的专属设计入口为[Tools开发设计](10-tools-design.md)，Pi归属和分层见该文档§3、§6。统一决策开关默认关闭，开启后在显式选中工具中注入路径检查，冲突组合在执行前拒绝，read/edit/write继承原生执行。内部只读轮次保留，用户与角色功能不在此次设计范围。
-UI-049/UI-050：连续工具调用复用现有Conversation/Disclosure。已重新检索官方Tool（https://elements.ai-sdk.dev/components/tool），其单工具折叠不能直接表达Pi多分支历史与跨实时/历史的连续组，沿用原生details及既有折叠样式，统一组件体系支持该语义时复核。等待沿用已评估的Loader/Spinner与WaitingIndicator；单轮统计按RUN-001由application/session-run-metrics收集Runtime公开message_end用量并计时，通过既有SSE发送；RUN-002由application/session-events保留最新轮次进程内快照，重订阅恢复；取消统计文件，冷打开由application/session-run-metrics结合原生usage和既有执行journal边界派生latestRunUsage，重启不恢复耗时；页面只显示最近一轮及Session累计；application复用messages已读取的全树派生tokenUsage，不另读历史或增加前端遍历。无新增Pi调用或持久模型。
+UI-049/UI-050：连续工具调用复用现有Conversation/Disclosure。已重新检索官方Tool（https://elements.ai-sdk.dev/components/tool），其单工具折叠不能直接表达Pi多分支历史与跨实时/历史的连续组，沿用原生details及既有折叠样式，统一组件体系支持该语义时复核。等待沿用已评估的Loader/Spinner与WaitingIndicator；单轮统计按RUN-001由application/session-run-metrics收集Runtime公开message_end用量并计时，通过既有SSE发送；RUN-002由application/session-events保留最新轮次进程内快照，重订阅恢复；取消统计文件，冷打开由application/session-run-metrics结合原生usage和执行边界（两类均仅进程内）派生latestRunUsage，重启不恢复耗时；页面只显示最近一轮及Session累计；application复用messages已读取的全树派生tokenUsage，不另读历史或增加前端遍历。无新增Pi调用或持久模型。
 
 
 FILE-003：会话文件只读用例位于application/session-file-service，基础设施复用会话附件目录与有界文件读取，bootstrap注入SQL Session查询；不通过项目文件API绕过归属、不改变Pi/文件归属。
@@ -31,7 +41,7 @@ ROUTE-CLEAN-001：删除退役记忆/模板固定404路由、旧记忆改名脚�
 
 本文只定义代码位置、依赖方向，以及模型与 Pi 的归属。字段以 `02` 为准，API 以 `03` 为准，完成条件以 `05` 为准。页面投影不是本文职责。
 
-CHANGE-001：application/session-file-changes只读投影所属Pi树中的原生edit差异，复用既有根请求journal边界；Project/Workspace用例通过既有runtime.readTree读取。不新增Pi Session、工具、快照存储或目录扫描，不调用模型生成差异，不依赖Git。移除文件采集端口、存储与执行包装。沿用已评估的AuxiliaryDialog、Button和原生pre显示差异；官方Code Block（https://elements.ai-sdk.dev/components/code-block）与Tool不提供所需根轮次/多次edit投影语义，通用组件支持时复核。
+CHANGE-001：application/session-file-changes只读投影所属Pi树中的原生edit差异，复用根请求边界（两类均仅进程内）；Project/Workspace用例通过既有runtime.readTree读取。不新增Pi Session、工具、快照存储或目录扫描，不调用模型生成差异，不依赖Git。移除文件采集端口、存储与执行包装。沿用已评估的AuxiliaryDialog、Button和原生pre显示差异；官方Code Block（https://elements.ai-sdk.dev/components/code-block）与Tool不提供所需根轮次/多次edit投影语义，通用组件支持时复核。
 
 PUSH-002：共享推送解析器增加所属Session的messages与context-files资源，复用原application用例及Pi全树读取；参考文件变更用独立进程内通知，不随每条Pi节点读取。use-session-tree接收快照并按entryId消除临时节点，不在每个事件后发起成对GET。Pi身份/历史归属不变。
 
@@ -43,7 +53,7 @@ application/application-changes维护进程内变更通知；Repository仅在成
 
 每个独立项目 Session 对应独立 Pi AgentSession/SessionManager，cwd 为所属 Project.rootPath，按精确 nativeRef 恢复并复用句柄；Workspace 的专属 cwd 和归属见 06。用户消息、完整 Session Tree、全部分支、活动指针、模型变化与压缩结果只归 Pi，不维护第二份持久对话或应用摘要上下文。
 
-PSES-024：项目文件位置由infrastructure/projects按所属项目根解析，application只接收内部定位描述并装配参考文本，不读取正文；上传/粘贴图片继续解析内容快照；非图片按PSES-025存储并提供位置。两者均经所属Pi sendCustomMessage记录，再prompt原样用户意图；模型通过已有read读取必要片段、bash/rg搜索，cwd/nativeRef/session文件/恢复身份与工具权限不变，不注册新工具。PSES-025附件存储位于infrastructure/references，ZIP/XML提取使用fflate和现有linkedom；文件归属/生命周期见02，API及失败边界见03。Pi适配在prompt前按原生sessionId物化文件，独立项目和Workspace均使用Pi原生read读取附件位置；附件存储校验不构成原生工具的文件系统沙箱。
+PSES-024：项目文件位置由infrastructure/projects按所属项目根解析，application只接收内部定位描述并装配参考文本，不读取正文；上传/粘贴图片继续解析内容快照；非图片按PSES-025存储并提供位置。两者均经所属Pi sendCustomMessage记录，再prompt原样用户意图；模型通过已有read读取必要片段、bash/rg搜索，cwd/nativeRef/session文件/恢复身份与工具权限不变，不注册新工具。PSES-025附件存储位于infrastructure/references，接收任意文件类型，解析能力交给模型及实际工具；ZIP/XML提取仅为可选辅助，使用fflate和现有linkedom；文件归属/生命周期见02，API及失败边界见03。Pi适配在prompt前按原生sessionId物化文件，独立项目和Workspace均使用Pi原生read读取附件位置；附件存储校验不构成原生工具的文件系统沙箱。
 
 会话主线为“验证归属及运行许可 → Pi prompt 原样用户文本 → 原生历史与回复”。不运行回答后的应用级自动总结，不创建记忆对象或模板，不以摘要改写提示词。Pi 原生手动上下文压缩继续保留，它与被删除的应用记忆能力是不同的操作。
 
@@ -129,7 +139,7 @@ FILE-004：复用现有Project files/changes只读API和FileBrowser；不调用P
 AI Elements 不承担 API、SSE解析、持久状态或权限校验。Tailwind CSS 与现有项目样式系统承载视觉样式。
 
 
-MODEL-FAIL-001：基础设施Pi send在可靠终结并落盘后标记本次错误的requestSettled；application/session-execution-service通过本次send的内部失败回调保留原DomainError，公开事件只发code/message，不从事件重新构造错误后丢失证据；session-tools-service按03记录已知模型请求失败，保持同一会话可切型号。确定未调用的模型注册/认证错误以noSideEffects传递。不从供应商文案推断unknown、不添加Runtime或替代树、不改默认配置。历史unknown只能经已有recover显式确认。
+MODEL-FAIL-001：基础设施Pi send在可靠终结并落盘后标记本次错误的requestSettled；application/session-execution-service通过本次send的内部失败回调保留原DomainError，公开事件只发code/message，不从事件重新构造错误后丢失证据；session-tools-service按03记录已知模型请求失败，保持同一会话可切型号。确定未调用的模型注册/认证错误以noSideEffects传递。不从供应商文案推断unknown、不添加Runtime或替代树、不改默认配置。项目错误不生成持久unknown，不提供人工核对门禁。
 
 IMG-FAIL-001：Pi适配层仅在明确图片能力错误及可靠终结/落盘后返回MODEL_IMAGE_UNSUPPORTED，application按03记录已知失败并保持会话可用；不靠页面隐藏unknown、不改写历史。
 
@@ -151,19 +161,19 @@ OPS-001：Linux systemd以单实例长驻Node运行生产Next服务。scripts/st
 
 SLIST-002由application的SessionOpenHistory端口、infrastructure/sessions/session-open-history.server.ts版本化原子文件实现持久最近打开时间；bootstrap为两类会话注入同一端口，按scope/owner/session隔离。不调用Pi或增改SQL。
 
-SLIST-001列表预览由infrastructure/pi只读所属原生树，domain纯函数派生最新用户文本/消息时间，application装配安全DTO。无新存储或替代摘要；Pi身份和会话归属不变。
+SLIST-001列表预览由infrastructure/pi只读所属原生树，domain纯函数派生最新用户文本/消息时间，application装配安全DTO。运行时最多缓存256条派生预览，不缓存完整树；每次核对精确nativeRef、createdAt及文件dev/ino/size/mtimeNs/ctimeNs，读前后指纹一致才缓存。文件变化、缺失或读取失败立即失效，无TTL兜底旧值。无新存储或替代摘要；Pi身份和会话归属不变。
 
 SCONN-001：当前Session的open/closed是连接使用权投影，不是SQL持久生命周期；历史ended_at不作为执行门禁。具体模型和兼容关闭入口见02/03。Runtime内部活动、SSE订阅和页面连接分别由application协调，打开后页面通过事件及事件触发的快照读取更新，不运行进度轮询。
 
 数据库固定为 .data/ai-workspace-v5.sqlite。目标表与退役映射由 02/06 定义；结构调整不等于历史库迁移授权，启动不对历史库自动执行 DDL、清库或重建；仅全新空库按目标 Schema 初始化。已有原生身份不可替换，不删除 Pi 文件或将损坏历史伪装为空会话。
 
-运行环境是单个长驻 Node 进程、单个 SQLite 数据库；会话执行互斥、连接租约、订阅和后台使用权在进程内共享，Route 不创建各自的独立锁。不声称支持请求结束即冻结的部署或多副本部署。数据库条件更新仍是写入屏障。独立项目会话副作用由 02 §13 的 ProjectSessionOperationJournal 保存耐久准备/观察/完成证据，文件 IO 位于 infrastructure，操作门禁与恢复规则位于 application，HTTP 恢复入口按 03 §13；它不拥有 Pi transcript，也不改变 Workspace 的专属 journal。Agent 编辑对话只持有客户端候选；项目生成按WAGENT-010使用逐项目临时Pi会话，自定义润色无工具，均不创建业务Session或持久编辑会话。
+运行环境是单个长驻 Node 进程、单个 SQLite 数据库；会话执行互斥、连接租约、订阅和后台使用权在进程内共享，Route 不创建各自的独立锁。不声称支持请求结束即冻结的部署或多副本部署。数据库条件更新仍是写入屏障。独立项目会话不持久记录应用操作证据，使用SQL现有创建摘要及进程内请求保护、锁和租约；Workspace同用途日志也退役，见06。Agent 编辑对话只持有客户端候选；项目生成按WAGENT-010使用逐项目临时Pi会话，自定义润色无工具，均不创建业务Session或持久编辑会话。
 
 会话安全 DTO 不单独暴露原生路径、句柄或凭据。messages 和导出按 03 保留全部原生节点及原文，不能因内部节点、thinking 或敏感工具结果而过滤。
 
 ## 7. Pi 上下文与会话检查
 
-OPT-016：清空上下文复用所属Runtime、cwd/nativeRef/sessionFile，Pi SessionManager.resetLeaf建立空根分支，追加当前model_change、thinking_level_change及context_cleared自定义证据；用AgentSession.refreshContext同步空消息，persistManager耐久落盘。旧树完整保留，不新建Session/文件、不调用prompt/compact/摘要。只清消息上下文，系统提示词/助手/持续参考配置保持。应用端口PiContextPort负责clearContext，应用层同发送共用锁与原操作journal，HTTP契约见03，Workspace见06。
+OPT-016：清空上下文复用所属Runtime、cwd/nativeRef/sessionFile，Pi SessionManager.resetLeaf建立空根分支，追加当前model_change、thinking_level_change及context_cleared自定义证据；用AgentSession.refreshContext同步空消息，persistManager耐久落盘。旧树完整保留，不新建Session/文件、不调用prompt/compact/摘要。只清消息上下文，系统提示词/助手/持续参考配置保持。应用端口PiContextPort负责clearContext，应用层同发送共用锁（项目无操作journal，Workspace见06），HTTP契约见03，Workspace见06。
 
 Pi 管理原生有效窗口、压缩边界和完整历史，应用只调用原生 getContextUsage、compact、abortCompaction 和精确恢复能力。PSES-021：所有业务Session开启Pi原生自动压缩，SettingsManager不传compaction覆盖，阈值、预留、保留近期Token及溢出恢复使用当前依赖版本Pi默认值；应用及页面无关闭入口，不写用户settings文件。自动压缩由所属Pi会话触发、落盘及续跑，应用不建立额外摘要或重试循环。用户仍可在会话设置中手动压缩。
 

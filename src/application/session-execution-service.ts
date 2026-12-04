@@ -41,7 +41,6 @@ class EventQueue {
 }
 
 export function createSessionExecutionService(dependencies: {
-  operations?:import('./ports/project-operations').ProjectOperationStore;
   projectRules?:import('./ports/project-rules').ProjectRulesStore;
   assistants?:import("./ports/session-assistant").SessionAssistantAccess;
   contextFiles?: SessionContextFilesStore;
@@ -55,6 +54,7 @@ export function createSessionExecutionService(dependencies: {
   openHistory?:import('./ports/session-open-history').SessionOpenHistory;
 }) {
   const { sessions, catalog, projects, runtime } = dependencies;
+  const runBoundaries=new Map<string,{runId:string;before:string[];after?:string[];complete:boolean}>();
   const controls = new Map<string, {
     cancelRequested: boolean;
     handle?: object;
@@ -281,6 +281,8 @@ export function createSessionExecutionService(dependencies: {
         let writeRoot:string|null=null;
         try {
           const input = { ...runtimeInput(value, operation === "project_write"), projectSession: true };
+          const before=await runtime.readTree?.(input);
+          runBoundaries.set(sessionId,{runId:crypto.randomUUID(),before:before?.entries.flatMap(item=>{const entry=item.entry as {id?:unknown}|undefined;return typeof entry?.id==='string'?[entry.id]:[];})??[],complete:false});
           if(operation==='project_write'){acquireProjectWrite(input.workingDirectory);writeRoot=input.workingDirectory;}
           sessions.updateRuntime(sessionId, { state: "starting" });
           runtimeStarted = true;
@@ -309,7 +311,8 @@ export function createSessionExecutionService(dependencies: {
               if(metrics.observe(event)) queue.push({...metrics.finish(),type:'run_progress',complete:false});
               queue.push(event);
             }, () => timing("assistant_stream"), referenceContent, operation === "project_write", webSearch, toolSearch, tools)
-            .then(() => {
+            .then(async () => {
+              const boundary=runBoundaries.get(sessionId);if(boundary){const tree=await runtime.readTree?.(input);boundary.after=tree?.entries.flatMap(({entry})=>{const id=(entry as {id?:unknown}|null)?.id;return typeof id==='string'?[id]:[];})??[];boundary.complete=true;}
               timing("completed");
               sessions.updateRuntime(sessionId, { state: "idle" });
               queue.push({ type: "session_state", state: "idle" });
@@ -394,9 +397,8 @@ export function createSessionExecutionService(dependencies: {
     async changes(sessionId:string,selection?:{runId:string;fileId:string}) {
       const value=session(sessionId);
       const tree=await this.messages(sessionId);
-      const latest=dependencies.operations?.list(value.projectId,sessionId).filter(record=>record.operation==='message').sort((a,b)=>a.timestamp.localeCompare(b.timestamp)||a.sequence-b.sequence).at(-1);
-      const baseline=latest?.evidence.baseline as {entryIds?:unknown}|undefined,after=latest?.evidence.after as {entryIds?:unknown}|undefined;
-      return sessionFileChanges(tree.entries,latest?{runId:latest.operationId,before:baseline?.entryIds,after:after?.entryIds,running:controls.has(sessionId)}:null,selection,[projects.get(value.projectId)!.rootPath]);
+      const boundary=runBoundaries.get(sessionId);
+      return sessionFileChanges(tree.entries,boundary?{runId:boundary.runId,before:boundary.before,after:boundary.after,running:controls.has(sessionId)}:null,selection,[projects.get(value.projectId)!.rootPath]);
     },
     async messages(sessionId: string) {
       assertSessionAvailable(sessionId);
@@ -405,9 +407,9 @@ export function createSessionExecutionService(dependencies: {
       if (!project) throw new DomainError("NOT_FOUND", "项目不存在", 404, true);
       if (!runtime.readTree) throw new DomainError("SESSION_TREE_READ_FAILED", "原生树读取不可用", 500, true);
       const tree = await runtime.readTree({session:value,workingDirectory:project.rootPath,allowProjectWrite:false,projectSession:true});
-      const latest=dependencies.operations?.list(value.projectId,sessionId).filter(record=>record.operation==='message').sort((a,b)=>a.timestamp.localeCompare(b.timestamp)).at(-1);
-      const baseline=latest?.evidence.baseline as {entryIds?:unknown}|undefined,after=latest?.evidence.after as {entryIds?:unknown}|undefined;
-      return { ...tree, tokenUsage: sessionTokenUsage(tree.entries),latestRunUsage:latestRunTokenUsage(tree.entries,baseline?.entryIds,after?.entryIds,latest?.phase==='completed') };
+      const boundary=runBoundaries.get(sessionId);
+      if(boundary&&!boundary.complete)boundary.after=tree.entries.flatMap(item=>{const entry=item.entry as {id?:unknown}|undefined;return typeof entry?.id==='string'?[entry.id]:[];});
+      return {...tree,tokenUsage:sessionTokenUsage(tree.entries),latestRunUsage:boundary?latestRunTokenUsage(tree.entries,boundary.before,boundary.after,boundary.complete):null};
     },
     async deleteSession(projectId: string, sessionId: string) {
       const value = session(sessionId);

@@ -68,10 +68,14 @@ async function workspaceApiBody(request:Request,segments:string[]=[]) {
         if(['models','model'].includes(action)&&(typeof service.models!=='function'||typeof service.switchModel!=='function'))throw new DomainError('SERVICE_RESTART_REQUIRED','模型恢复能力已更新，请重启应用服务后重试',503,true);
         if(action==='models'&&method==='GET')return dataResponse(await service.models(workspaceId,sessionId,request.headers.get('x-session-lease-id')??''));
         if(action==='model'&&method==='PUT')return dataResponse(await service.switchModel(workspaceId,sessionId,await jsonBody(request,65536),request.headers.get('idempotency-key')??'',request.headers.get('x-session-lease-id')??''));
+        if(action==='context/content'&&method==='GET'){
+          if(typeof service.contextContent!=='function')throw new DomainError('SERVICE_RESTART_REQUIRED','请重新加载服务以查看当前上下文',503,true);
+          return dataResponse(service.contextContent(workspaceId,sessionId),{headers:{'cache-control':'no-store'}});
+        }
         if(action==='context'&&method==='GET')return dataResponse(await service.inspect(workspaceId,sessionId));
         if(method==='POST') {
           const body=await emptyBody(request);
-          if(action==='recover'){exactKeys(body,['action']);return dataResponse(await service.recover(workspaceId,sessionId,String(body.action)));}
+          if(action==='recover')throw new DomainError('NOT_FOUND','接口已退役',404,true);
           exactKeys(body,[]);
           if(action==='interrupt')return dataResponse(await service.interrupt(workspaceId,sessionId));
           if(action==='restore')return dataResponse(await service.restore(workspaceId,sessionId));

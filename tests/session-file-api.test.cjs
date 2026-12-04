@@ -12,6 +12,7 @@ fs.writeFileSync(file,bytes);fs.writeFileSync(path.join(other,'secret.txt'),'oth
 const session={id:'s',projectId:'p',workspaceId:'w',nativeRef:{sessionId:nativeId}};
 const opened=[];const load=Module._load;
 Module._load=function(spec,...args){
+ if(spec==='@/infrastructure/auth/user-settings.server')return {getUserSettings:()=>({guestMode:false})};
  if(spec==='@/infrastructure/projects/reveal-file.server')return {revealFile:async target=>{opened.push(target);return {opened:true};}};
  if(spec==='@/infrastructure/application-config-root')return {applicationConfigRoot:root};
  if(spec==='@/infrastructure/database/session-repository.server')return {sessionRepository:{get:id=>id==='s'?session:null}};

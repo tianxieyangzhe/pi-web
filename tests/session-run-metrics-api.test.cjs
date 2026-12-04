@@ -176,7 +176,7 @@ for (const scope of ['project', 'workspace']) test(`${scope} messages/SSE report
     if (scope === 'workspace') {
       await service.accept(owner, id, { content: 'next root' }, 'message-1', reopened.leaseId);
       await tick();
-      assert(!replay.slice(restoredCount).some(frame => ['run_started','run_metrics'].includes(frame.data?.type)), 'idempotent replay must not create a new run');
+      assert(replay.slice(restoredCount).some(frame => frame.data?.type==='run_started'), 'reconstruction does not load durable request receipts');
     }
   } finally {
     release?.(); disconnect?.();
@@ -187,13 +187,11 @@ for (const scope of ['project', 'workspace']) test(`${scope} messages/SSE report
 
 for (const scope of ['project', 'workspace']) test(`${scope} messages derives latest-run usage from native history and execution boundaries after reconstruction`, async () => {
   const f=fixture();
-  const {createProjectOperationStore}=require('../src/infrastructure/projects/operation-journal.server.ts');
-  const operations=createProjectOperationStore(f.a);
   let service,owner,id,projects,sessions;
   const node=(id,parentId,role,n)=>({entry:{id,parentId,type:'message',timestamp:new Date().toISOString(),message:{role,...(n===undefined?{}:{usage:usage(n)})}},label:null,labelTimestamp:null});
   let entries=[node('old',null,'assistant',100),node('root','old','user'),node('a','root','assistant',2),node('correction','a','user'),node('b','correction','assistant',3),node('tool','b','toolResult',1000)];
   f.runtime.readTree=async()=>({entries,activeLeafId:entries.at(-1)?.entry.id??null});
-  const build=()=>scope==='project'?createSessionExecutionService({sessions,projects,catalog:{},runtime:f.runtime,operations:createProjectOperationStore(f.a)}):createWorkspaceService({repository:f.repository,runtime:f.runtime,directories:workspaceDirectories});
+  const build=()=>scope==='project'?createSessionExecutionService({sessions,projects,catalog:{},runtime:f.runtime}):createWorkspaceService({repository:f.repository,runtime:f.runtime,directories:workspaceDirectories});
   const read=()=>scope==='project'?service.messages(id):service.messages(owner,id);
   try {
     if(scope==='project'){
@@ -206,21 +204,7 @@ for (const scope of ['project', 'workspace']) test(`${scope} messages derives la
     service=build();if(scope==='project')await service.open(id,'open');else await service.open(owner,id);
     assert.equal((await read()).latestRunUsage,null,'missing execution boundary must not guess the last user turn');
     const before=['old'],after=entries.map(item=>item.entry.id);
-    if(scope==='project'){
-      let record=operations.prepare(owner,id,'message','root',{}, {baseline:{entryIds:before}});
-      operations.append(record,'completed',{after:{entryIds:after}});
-    }else{
-      const handle=f.runtime.getHandle(id);
-      f.runtime.requestEntry(handle,'workspace_request',{key:'root',hash:'hash',entryIds:before});
-      f.runtime.requestEntry(handle,'workspace_request',{key:'steer',hash:'steer',operation:'steer'});
-      f.runtime.requestEntry(handle,'workspace_request_result',{key:'root',hash:'hash',outcome:'settled',entryIds:after});
-    }
-    assert.deepEqual((await read()).latestRunUsage,{totalTokens:50,complete:true},'include tool loops and correction, exclude previous root and tool usage');
-    entries.push(node('later','tool','assistant',999));
     service=build();
-    assert.deepEqual((await read()).latestRunUsage,{totalTokens:50,complete:true},'cold read derives the same usage within the completed boundary');
-    entries=entries.filter(item=>item.entry.id!=='a');
-    assert.equal((await read()).latestRunUsage,null,'missing native evidence cannot produce a misleading complete count');
-    assert(!require('node:fs').existsSync(require('node:path').join(f.a,'session-run-metrics')),'no statistics store is created');
+    assert.equal((await read()).latestRunUsage,null,'reconstruction does not resurrect retired request boundaries');
   }finally{if(service&&id)await service.deleteSession(owner,id);f.close();}
 });

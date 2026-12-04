@@ -6,7 +6,7 @@ import type {NativeContextInspection} from "../../domain/native-context";
 
 const stateLabels={not_started:"未启动",starting:"正在启动",idle:"空闲",running:"正在回答",interrupting:"正在停止",ended:"无运行任务",unavailable:"需要恢复"};
 export type NativeContextApi = {inspect:()=>Promise<NativeContextInspection>;compact:()=>Promise<NativeContextInspection>;cancel:()=>Promise<NativeContextInspection>;clear:()=>Promise<NativeContextInspection>};
-export function NativeContextSection({projectId,sessionId,onBusy,onRestore,running,contextApi,eventRevision=0}:{projectId:string;sessionId:string|null;onBusy:(busy:boolean)=>void;onRestore:()=>Promise<void>;running:boolean;contextApi?:NativeContextApi;eventRevision?:number}) {
+export function NativeContextSection({projectId,sessionId,onBusy,onRestore,running,contextApi,eventRevision=0,blocked,runOperation}:{blocked:boolean;runOperation:import('../conversation/use-session-tree').SessionOperationRunner;projectId:string;sessionId:string|null;onBusy:(busy:boolean)=>void;onRestore:()=>Promise<void>;running:boolean;contextApi?:NativeContextApi;eventRevision?:number}) {
   const [value,setValue]=useState<NativeContextInspection|null>(null);
   const [error,setError]=useState("");
   const [pending,setPending]=useState<"refresh"|"compact"|"cancel"|"restore"|"clear"|null>(null);
@@ -20,13 +20,15 @@ export function NativeContextSection({projectId,sessionId,onBusy,onRestore,runni
   const wasRunning=useRef(running);
   useEffect(()=>{if(wasRunning.current&&!running)void refresh();wasRunning.current=running;},[running,refresh]);
   async function act(action:"refresh"|"compact"|"cancel"|"restore"|"clear"){
-    if(!sessionId||pending)return;
+    if(!sessionId||pending||(blocked&&action!=='refresh'&&action!=='cancel'))return;
     const key=`${projectId}:${sessionId}`,version=++sequence.current;setPending(action);setError("");
     try{
       if(action==="refresh"){await refresh();return;}
+      await runOperation(async()=>{
       if(action==="restore"){await onRestore();await refresh();return;}
       const result=action==='clear'?await (contextApi?contextApi.clear():api.clearNativeContext(projectId,sessionId)):contextApi?await (action==='compact'?contextApi.compact():contextApi.cancel()):action==="compact"?await api.compactNativeContext(projectId,sessionId):await api.cancelNativeCompaction(projectId,sessionId);
       if(mounted.current&&identity.current===key&&version===sequence.current){accept(result);}
+      });
     }catch(cause){if(mounted.current&&identity.current===key)setError(cause instanceof Error?cause.message:"Pi 上下文操作失败");}
     finally{if(mounted.current&&identity.current===key)setPending(null);}
   }
@@ -46,9 +48,9 @@ export function NativeContextSection({projectId,sessionId,onBusy,onRestore,runni
     <div className="session-inspector__row"><span>最近压缩</span><b>{value?.lastCompactedAt?new Date(value.lastCompactedAt).toLocaleString("zh-CN"):"尚无记录"}</b></div>
     <div className="pi-context-section__actions">
       <Button className="session-inspector__action" disabled={!sessionId||!!pending} onClick={()=>void act("refresh")}>{pending==="refresh"?"刷新中…":"刷新"}</Button>
-      {value?.compactionState==="running"?<Button className="session-inspector__action" disabled={!!pending||!value.canCancelCompaction} onClick={()=>void act("cancel")}>{pending==="cancel"?"正在取消…":"取消压缩"}</Button>:<Button className="session-inspector__action" disabled={!!pending||!value?.canCompact} title={value?.unavailableReason??""} onClick={()=>void act("compact")}>{pending==="compact"?"准备压缩…":"压缩上下文"}</Button>}
-      <Button className="session-inspector__action" disabled={!!pending||running||!value?.canClear} title={value?.clearUnavailableReason??""} onClick={()=>void act("clear")}>{pending==="clear"?"清空中…":"清空上下文"}</Button>
-      {value?.sessionState==="unavailable"&&<Button className="session-inspector__action" disabled={!!pending} onClick={()=>void act("restore")}>{pending==="restore"?"恢复中…":"恢复会话"}</Button>}
+      {value?.compactionState==="running"?<Button className="session-inspector__action" disabled={!!pending||!value.canCancelCompaction} onClick={()=>void act("cancel")}>{pending==="cancel"?"正在取消…":"取消压缩"}</Button>:<Button className="session-inspector__action" disabled={blocked||running||!!pending||!value?.canCompact} title={value?.unavailableReason??""} onClick={()=>void act("compact")}>{pending==="compact"?"准备压缩…":"压缩上下文"}</Button>}
+      <Button className="session-inspector__action" disabled={blocked||!!pending||running||!value?.canClear} title={value?.clearUnavailableReason??""} onClick={()=>void act("clear")}>{pending==="clear"?"清空中…":"清空上下文"}</Button>
+      {value?.sessionState==="unavailable"&&<Button className="session-inspector__action" disabled={blocked||!!pending} onClick={()=>void act("restore")}>{pending==="restore"?"恢复中…":"恢复会话"}</Button>}
     </div>
     {(!value?.canCompact||!value.runtimeReady)&&value?.compactionState!=="running"&&<p className="session-inspector__note">{value?.unavailableReason??"发送首条消息后可管理"}</p>}
     <p className="session-inspector__note">Pi 管理当前对话窗口。压缩调用模型并保留历史，自动压缩保持开启，参数使用 Pi 默认值；也可手动压缩。清空上下文不调用模型，后续对话从空消息上下文开始；历史、系统提示词、助手和持续参考文件保留。</p>

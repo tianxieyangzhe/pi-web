@@ -10,7 +10,7 @@ import { useProjectSessionNavigation } from "./use-project-session-navigation";
 
 type ResourceKind = "agent" | "mcp";
 
-export function ProjectNavigation({ activity, deletingSessionId, onDeleteSession, projects, selection, navigation, creatingSessionProjectId, onNewProject, onNewProjectSession, workspaceNavigation, onCreateSession, onSessionSelect, onEditProject, onOpenResource, onImages, onUsers, settingsSelected, onSettings, usersSelected }: {
+export function ProjectNavigation({ activity, deletingSessionId, onDeleteSession, projects, selection, navigation, creatingSessionProjectId, onNewProject, onNewScopedSession, onNewSession, workspaceNavigation, onCreateSession, onSessionSelect, onEditProject, onOpenResource, onImages, onUsers, settingsSelected, onSettings, usersSelected }: {
   onUsers?: () => void;
   usersSelected?: boolean;
   onImages?: () => void;
@@ -22,7 +22,8 @@ export function ProjectNavigation({ activity, deletingSessionId, onDeleteSession
   navigation: ReturnType<typeof useProjectSessionNavigation>;
   creatingSessionProjectId: string | null;
   onNewProject: () => void;
-  onNewProjectSession: () => void;
+  onNewScopedSession: () => void;
+  onNewSession: () => void;
   workspaceNavigation?: import("react").ReactNode;
   onCreateSession: (projectId: string) => void;
   onSessionSelect: (projectId: string, sessionId: string) => void;
@@ -34,18 +35,24 @@ export function ProjectNavigation({ activity, deletingSessionId, onDeleteSession
   const identity = useIdentity();
   const isAdmin = identity?.user?.name === 'admin';
   const authActions = useAuthActions();
+  const recent=projects.find(project=>project.isRecent);
   return (
       <aside className="sidebar" id="project-navigation">
         <div className="sidebar__actions">
           <div className="flex flex-col gap-2">
-            <Button variant="primary" className="w-full!" onClick={() => onNewProjectSession()}><Plus size={14} />新建项目会话</Button>
+            {(isAdmin||recent)&&<Button variant="primary" className="w-full!" disabled={creatingSessionProjectId!==null} onClick={onNewSession}><Plus size={14} />新建会话</Button>}
+            <Button variant="primary" className="w-full!" onClick={onNewScopedSession}><Plus size={14} />新建项目/工作区会话</Button>
             <Button variant="primary" className="w-full!" onClick={onImages}>图片工作台</Button>
           </div>
         </div>
         <nav className="sidebar__nav" aria-label="项目导航">
+          {(isAdmin||recent)&&<section aria-label="最近会话导航">
+            <div className="sidebar__label project-navigation__section-heading"><span>最近会话</span><Button variant="ghost" size="icon" className="nav-icon" type="button" aria-label="新建会话" title="新建会话" disabled={creatingSessionProjectId!==null} onClick={onNewSession}><Plus size={14}/></Button></div>
+            {recent&&<div className="project-sessions" aria-label="最近会话"><ErrorToast message={navigation.errorsByProject[recent.id]} onRetry={()=>void navigation.loadProjectSessions(recent.id,true)}/>{!navigation.sessionsByProject[recent.id]&&!navigation.errorsByProject[recent.id]&&<p className="project-sessions__message">正在加载会话…</p>}{navigation.sessionsByProject[recent.id]?.length===0&&<p className="project-sessions__message">暂无会话记录</p>}<SessionList key={recent.id} initialLimit={5} items={navigation.sessionsByProject[recent.id]??[]} base={`/api/projects/${encodeURIComponent(recent.id)}/sessions`} selectedId={selection?.kind==='project'&&selection.projectId===recent.id?selection.sessionId:undefined} isRunning={session=>activity[`project:${recent.id}`]?.includes(session.id)??false} onSelect={session=>onSessionSelect(recent.id,session.id)} onDelete={session=>onDeleteSession(recent.id,session.id,sessionLabel(session))} deleting={deletingSessionId!==null}/></div>}
+          </section>}
           {workspaceNavigation}
           <div className="sidebar__label project-navigation__section-heading"><span>项目</span>{isAdmin && <Button variant="ghost" size="icon" className="nav-icon" type="button" aria-label="新建项目" title="新建项目" onClick={onNewProject}><Plus size={14}/></Button>}</div>
-          {projects.map((project) => (
+          {projects.filter(project=>!project.isRecent).map((project) => (
             <div className="project-nav-entry" key={project.id}>
               <div className="nav-row">
                 <Button variant="ghost" size="row"

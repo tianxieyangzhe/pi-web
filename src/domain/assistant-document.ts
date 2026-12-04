@@ -1,5 +1,5 @@
 export type AssistantSource = {kind:'project';projectId:string}|{kind:'workspace';workspaceId:string;projectIds:string[]};
-export type UnifiedAssistantDefinition={format:4;scope:'global'|'project'|'workspace';source:null|{kind:'project';projectId:string}|{kind:'workspace';workspaceId:string;projectIds:string[]|null};systemPromptMode:'inherit'|'replace';systemPrompt:string};
+export type UnifiedAssistantDefinition={format:4;scope:'global'|'project'|'workspace';source:null|{kind:'project';projectId:string}|{kind:'workspace';workspaceId:string;projectIds:string[]|null};systemPromptMode:'inherit'|'replace'|'empty';systemPrompt:string};
 export function isUnifiedAssistant(value:unknown):value is UnifiedAssistantDefinition{return !!value&&typeof value==='object'&&'format' in value&&value.format===4;}
 export type AssistantDefinition = {
   format:3; mode:'generated'|'custom'; scope:'project'|'workspace';

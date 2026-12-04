@@ -38,7 +38,7 @@ for(const scope of ['project','workspace'])for(const fresh of [false,true])test(
     }else{
       const w=await f.service.save(null,{name:'W',projects:[{rootPath:f.a}],defaultProjectIndex:0},'w');
       const s=f.service.createSession(w.id,{},'s');id=s.id;if(savedRef)f.repository.bindNative(w.id,id,savedRef);
-      for(const name of ['getHandle','initializeProject','restore','refreshModel','readTree','readRequestEntries','subscribe','close'])f.runtime[name]=runtime[name].bind(runtime);
+      for(const name of ['getHandle','initializeProject','restore','refreshModel','readTree','subscribe','close'])f.runtime[name]=runtime[name].bind(runtime);
       f.runtime.isBusy=()=>busy;
       service=f.service;open=()=>service.open(w.id,id);close=()=>runtime.close(runtime.getHandle(id));readValue=()=>f.repository.session(w.id,id);
     }

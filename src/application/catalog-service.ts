@@ -4,6 +4,7 @@ import { validateDefinition, roleETag } from "@/domain/agent-definition";
 import { assertAdminActor, assertVisibleProject, currentIdentity } from "./user-actor";
 import {exactFields} from "./project-session-service";
 import type { CatalogDependencies } from "@/application/ports/catalog";
+import {RECENT_PROJECT_ID,PLAIN_ASSISTANT_ID} from '@/domain/recent-project';
 const resourceStatuses = ["active", "disabled", "archived"] as const;
 const projectKinds = ["code", "knowledge", "general"] as const;
 const mcpPolicies = ["read_only", "approval", "allow"] as const;
@@ -63,9 +64,9 @@ export function createCatalogService({
   return {
     listProjects: () => {
       const identity = currentIdentity();
-      return projectRepository.list().filter(value => !identity || identity.user.name === 'admin' || identity.user.projectIds.includes(value.id)).map(value=>({...value,writeETag:roleETag(value)}));
+      return projectRepository.list().filter(value => !identity || identity.user.name === 'admin' || identity.user.projectIds.includes(value.id)).map(value=>({...value,isRecent:value.id===RECENT_PROJECT_ID,writeETag:roleETag(value)}));
     },
-    presentProject:(value:Project)=>({...value,writeETag:roleETag(value)}),
+    presentProject:(value:Project)=>({...value,isRecent:value.id===RECENT_PROJECT_ID,writeETag:roleETag(value)}),
     getProject: (id: string) => { assertVisibleProject(id); return projectRepository.get(id); },
     createProject(body: Record<string, unknown>): Project {
       assertAdminActor();validateProjectBody(body,false);
@@ -78,7 +79,7 @@ export function createCatalogService({
       });
     },
     updateProject(id: string, body: Record<string, unknown>, expected?:string): Project {
-      assertAdminActor();validateProjectBody(body,true);
+      assertAdminActor();if(id===RECENT_PROJECT_ID)throw new DomainError('PRESET_READ_ONLY','预置项目不能修改',403,true);validateProjectBody(body,true);
       const current = projectRepository.get(id);
       if (!current) throw new DomainError("NOT_FOUND", "项目不存在", 404, true);
       match(current,expected);
@@ -104,7 +105,7 @@ export function createCatalogService({
       if(!updated)throw new DomainError("NOT_FOUND","项目不存在",404,true);return updated;
     },
     deleteProject(id: string, expected?:string): void {
-      assertAdminActor();const current=projectRepository.get(id);if(!current)throw new DomainError("NOT_FOUND","项目不存在",404,true);match(current,expected);assertProjectMutable?.(id);
+      assertAdminActor();if(id===RECENT_PROJECT_ID)throw new DomainError('PRESET_READ_ONLY','预置项目不能删除',403,true);const current=projectRepository.get(id);if(!current)throw new DomainError("NOT_FOUND","项目不存在",404,true);match(current,expected);assertProjectMutable?.(id);
       if (projectRepository.isInUse(id)) {
         throw new DomainError("PROJECT_REFERENCED", "项目仍被会话或历史记录引用", 409, true);
       }
@@ -197,17 +198,17 @@ export function createCatalogService({
       assertAdminActor();return saveRole(null, body);
     },
     updateAgent(id: string, body: Record<string, unknown>): Agent {
-      assertAdminActor();return saveRole(id, body);
+      assertAdminActor();if(id===PLAIN_ASSISTANT_ID)throw new DomainError('PRESET_READ_ONLY','预置助手不能修改',403,true);return saveRole(id, body);
     },
     deleteAgent(id: string, expected?:string): {deleted:true} {
-      assertAdminActor();const current = agentRepository.get(id);
+      assertAdminActor();if(id===PLAIN_ASSISTANT_ID)throw new DomainError('PRESET_READ_ONLY','预置助手不能删除',403,true);const current = agentRepository.get(id);
       if (!current) throw new DomainError("NOT_FOUND", "角色不存在", 404, true);
       match(current,expected);
       if (!agentRepository.delete(id,expected)) throw new DomainError("NOT_FOUND", "角色不存在", 404, true);
       return {deleted:true};
     }
   };
-  function presentAgent(value:Agent) {const {id,name,description,kind,revision,contentSha256,status,createdAt,updatedAt}=value;return {id,name,description,kind,revision,contentSha256,status,createdAt,updatedAt,writeETag:roleETag(value),markdown:value.contentSha256?value.markdown??null:null,definition:value.contentSha256?value.definition:null,legacy:!value.contentSha256};}
+  function presentAgent(value:Agent) {const {id,name,description,kind,revision,contentSha256,status,createdAt,updatedAt}=value;return {id,name,description,kind,revision,contentSha256,status,createdAt,updatedAt,readOnly:id===PLAIN_ASSISTANT_ID,writeETag:roleETag(value),markdown:value.contentSha256?value.markdown??null:null,definition:value.contentSha256?value.definition:null,legacy:!value.contentSha256};}
   function match(value:object,expected?:string){if(!expected)throw new DomainError('PRECONDITION_REQUIRED','缺少If-Match',428,true);if(roleETag(value)!==expected)throw new DomainError('WRITE_CONFLICT','资源已变化，请重新读取',409,true);}
   function validateProjectBody(body:Record<string,unknown>,patch:boolean){
     exactFields(body,patch?['name','description','kind','rootPath','status']:['name','description','kind','rootPath']);

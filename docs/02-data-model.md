@@ -1,5 +1,13 @@
 # 02｜模型：持久事实与 SQL
 
+RECENT-001｜预置对象：沿用projects/sessions/agents及助手版本文件，表数量/Schema不变；此前project_id可空和recent scope目标作废。固定预置项目ID为project_daily，name=日常，kind=general，rootPath为首次创建时applicationConfigRoot/daily的真实目录。不存在时仅显式准备操作创建目录及新记录，已有记录/会话不改目录，目录不可用报错；不能接管同路径普通项目、符号链接或冲突身份。固定助手ID为agent_plain，name=素白，global/source=null，systemPromptMode=empty，systemPrompt=''；仅empty允许显式空提示词，inherit/replace原语义不变。保存真实agents索引与不可变版本以兼容Session外键和精确引用；默认创建Session绑定该版本，用户显式选用其他助手按原流程。预置对象禁止修改/删除/改名/移根，空提示词模式可被其他通用助手使用；普通用户助手不因名称相同获得预置身份。仅新增记录，不改历史/自动迁移。
+
+FILE-006：管理员宿主文件沿用FilePreview/FileDownload，无新增持久对象/表/日志/迁移；响应path仅文件名，绝对定位意图由请求携带，不保存。
+
+CONTEXT-VIEW-001：不新增表、持久对象、日志或迁移。NativeContextContent为所属Pi句柄瞬时只读投影：{readAt:ISODateTime,activity:idle|running|compacting,systemPrompt:string,messages:unknown[],tools:{name:string,description:string,parameters:unknown}[]}；systemPrompt来自当前有效提示词，messages逐项保留SDK公开已完成消息（可能含system消息），tools仅当前Agent state.tools声明字段。全部在同一同步读取段复制；不含未完成streamingMessage，不等于供应商请求体或未来调用保证，不保存上下文历史。
+
+OPERATION-JOURNAL-REMOVE-001：项目与Workspace操作证据日志整体退役，不定义替代持久操作对象或unknown状态。历史日志文件及原生custom节点原地保留，不读取作操作门禁、不迁移、不删除。SQL既有创建ID/摘要、nativeRef、归属与最后打开时间保留；请求去重及本轮entryIds边界只在进程内，重启后缺边界返回null。Workspace专属事实见06。
+
 USER-032：访客当前Pi会话上传附件的读写例外、原件可编辑与重传保留规则统一见[11用户设计](11-users-design.md) USER-032，取代本范围此前所有“访客附件不可变/不可修改”的约定；管理员附件规则不变。Runtime按真实nativeSessionId逐路径核验，其他会话拒绝，不扩大共享附件根，不新增SQL/HTTP接口或迁移。
 
 ## OPT-009/010｜会话排序与归档
@@ -67,7 +75,7 @@ Project 继续保存独立的 `id`、`name`、`description`、`kind`、`rootPath
 
 SLIST-002：两类SessionDTO额外返回lastOpenedAt:string|null，来自应用级SessionOpenHistory，不由消息/createdAt/updatedAt推导。独立持久事实仅为(scope=project|workspace,ownerId,sessionId,openedAt)，唯一键为该三元组；一份版本化JSON文件原子覆盖最近值，位于.data/session-opened/SHA256(三元组).json，不保存正文或任意扩展，不新增SQL表/列及历史迁移，不属于Pi transcript。读取须核对版本、完整身份及ISO时间；无文件为null，损坏明确报错。原记录只在新连接成功创建前更新；打开失败、幂等重放、心跳、消息及列表读取不写；重启仍保留，删除会话后文件保留为无引用历史，不复用ID或回填旧记录。runtime handle建立后文件写入失败不发lease，报可重试错误，已建立身份/句柄保留。文件存取属于infrastructure，application只通过端口读写，不调用Pi。lastOpenedAt不进入writeETag。
 
-SLIST-001：SessionDTO增加lastUserInput:string|null、lastActivityAt:string|null、previewUnavailable:boolean，均从所属Pi整棵树的原生追加顺序派生。lastUserInput取最后message.role=user的文本块拼接原文（无文本返回空字符串，缺用户消息为null）；lastActivityAt取最后具有有效timestamp的message节点时间（含assistant/tool），无消息时用createdAt。非消息配置变化不算对话活动。不写SQL/purpose，不调用模型；读取失败返回null/null及previewUnavailable=true，不伪造空历史。上述派生值不纳入writeETag。
+SLIST-001：SessionDTO增加lastUserInput:string|null、lastActivityAt:string|null、previewUnavailable:boolean，均从所属Pi整棵树的原生追加顺序派生。lastUserInput取最后message.role=user的文本块拼接原文（无文本返回空字符串，缺用户消息为null）；lastActivityAt取最后具有有效timestamp的message节点时间（含assistant/tool），无消息时用createdAt。非消息配置变化不算对话活动。不写SQL/purpose，不调用模型；读取失败返回null/null及previewUnavailable=true，不伪造空历史。上述派生值不纳入writeETag。进程内文件指纹缓存只保存这些派生值，不是持久模型；指纹规则与上限见01 SLIST-001，不写SQL或磁盘。
 
 ### 当前连接契约（SCONN-001，替代旧不可逆结束语义）
 
@@ -86,7 +94,7 @@ nativeRef 含 kind、sessionFile、sessionId、cwd，首次建立后不可替换
 
 PSES-024：项目文件参考只是所属Pi参考消息中的位置描述，不形成持久文件授权或内容快照；模型读取内容时由Pi原生工具调用/结果持有当时证据。上传/粘贴图片仍为Pi内容快照。非图片上传/粘贴按PSES-025落盘并以位置进入Pi。项目位置不新增持久对象；已有Pi快照保持原样，不迁移或改写历史。
 
-PSES-025：新增应用管理的不可变附件文件，不新增SQL表或业务列。文件归所属Pi原生sessionId，目录为<applicationConfigRoot>/.data/session-files/<SHA256(sessionId)>/<SHA256(原文件名+NUL+原始字节)>/；该身份与Pi恢复一致，不使用cwd或客户端路径决定归属。目录中original.<安全扩展名>保存完整原始字节；content.txt为可选、由原件确定生成的UTF-8读取副本。Pi参考消息记录原名、原件位置、读取位置及提取结果，文件不拥有独立transcript。存储按不同会话分目录、同会话同名同字节去重，同名不同内容创建新身份；文件已存在须校验字节，不覆盖损坏或被替换文件。目录0700，文件0400；应用只操作自己创建的目录，拒绝符号链接。会话关闭、进程重启、压缩及业务记录删除不自动删除附件，以免已有Pi分支引用失效；无自动GC或迁移，旧快照不转存。失败前已落盘的不可变文件可保留，Pi写入不承诺与磁盘跨介质原子性；不得重用其他会话文件或从损坏文件静默重建。文件存储不影响上传额度和已有SQL结构。PSES-028使用Pi原生工具后，分目录和0400仍是存储约束，不声明宿主同用户进程具备跨会话文件系统隔离；原生bash不受附件存储服务的路径检查约束。会话归属、Pi身份、原件不可变的应用存储策略不变，不新增SQL或迁移。
+PSES-025：新增应用管理的不可变附件文件，不新增SQL表或业务列。文件归所属Pi原生sessionId，目录为<applicationConfigRoot>/.data/session-files/<SHA256(sessionId)>/<SHA256(原文件名+NUL+原始字节)>/；该身份与Pi恢复一致，不使用cwd或客户端路径决定归属。目录中original.<安全扩展名>保存完整原始字节；content.txt为可选、由原件确定生成的UTF-8读取副本。原件可为任意文件类型（含pcap/pcapng），不以能否提取正文决定是否保存。Pi参考消息记录原名、原件位置、读取位置及提取结果，文件不拥有独立transcript。存储按不同会话分目录、同会话同名同字节去重，同名不同内容创建新身份；文件已存在须校验字节，不覆盖损坏或被替换文件。目录0700，文件0400；应用只操作自己创建的目录，拒绝符号链接。会话关闭、进程重启、压缩及业务记录删除不自动删除附件，以免已有Pi分支引用失效；无自动GC或迁移，旧快照不转存。失败前已落盘的不可变文件可保留，Pi写入不承诺与磁盘跨介质原子性；不得重用其他会话文件或从损坏文件静默重建。文件存储不影响上传额度和已有SQL结构。PSES-028使用Pi原生工具后，分目录和0400仍是存储约束，不声明宿主同用户进程具备跨会话文件系统隔离；原生bash不受附件存储服务的路径检查约束。会话归属、Pi身份、原件不可变的应用存储策略不变，不新增SQL或迁移。
 
 BOT-REMOVE-001：Bot整体退役，只保留Project、Agent、Session及Workspace模型。目标Schema从14张表减为7张：projects、mcps、agents、sessions、workspaces、workspace_projects、workspace_sessions；退役bots、bot_conversations、project_calls及四张Bot项目/Agent关系表，移除agents.bot_id和sessions的bot_conversation_id/participant_name/assignment/collaboration_state/bot_joined_at及依赖索引、外键、触发器。旧Coordinator、Task、Bot及派发/协作模型整体退役，不保留模型、API、旧Schema副本或未来接入计划；Agent用途仅project，能力仅readFiles/writeFiles；旧AgentPolicy/PiAgentExtension及maxParallelTasks一并移除，历史会话仅提取旧引用的agentId/revision/name作为不可执行标识，不加载旧能力或调度配置，原始JSON在数据库中保持不变；MCP引用检查仅查询现存Session，不查询退役Task；Agent仍为独立版本化Markdown，不拥有transcript。Session仍独占原Pi身份，不再有Bot父级或协调来源派生。舍弃保留空表/隐藏JSON兼容方案，避免无功能的持久关系继续控制独立会话。历史映射：退役表、列、协调Agent和旧Markdown须在用户另行决定迁移时完整归档；源码退役阶段只实施目标Schema与代码删除；其后用户另行授权的DBUP-002已按§11.2完成迁移，不清库、不删除原Pi文件。已有旧库由通用Schema校验阻止写入并报告SCHEMA_INCOMPATIBLE；读取现存Project/Session及Pi全树不调用Bot兼容逻辑。旧目标迁移脚本、Schema副本及旧OpenCode协调/子代理参考快照退役，不保留旧模型设计副本；追溯使用git历史。
 
@@ -179,7 +187,7 @@ Session 的持久字段与运行投影只按 §3 定义。Agent 引用和快照�
 
 Session 安全 DTO 的 allowedActions 扩展 switchModel、fork、export 及各自不可用原因，均由服务端从归属、生命周期、执行互斥、原生证据和恢复状态派生，不新增持久状态。fork 许可表示可进入节点创建流程，具体 entryId 仍在提交时校验；export 只要求历史可读，switchModel要求有效运行租约与空闲句柄；当前型号失效按MCFG-002保留原模型并禁止执行，显式恢复见03 §13；不回退默认，不新增默认来源标记或配置旧值副本。
 
-MODEL-FAIL-001：已确认模型请求失败的判断来自本轮Pi终结/持久化或明确未调用证据，操作journal记failed；不新增持久模型、SQL列、模型可用性副本或历史迁移。内部错误证据标记只是当前调用结果，运行阶段与许可按03派生，历史unknown不自动转换。
+MODEL-FAIL-001：Pi请求失败直接报告原错误，释放执行锁；不新增失败/未知持久状态，不按历史证据阻塞下一次操作。
 
 会话模型身份来自 Pi 当前分支的 model_change 及实际 Runtime；完整参数来自应用级 Pi 配置，SQL 不保存 provider、modelId、容量、凭据或配置副本。配置来源标记仅为 local/global/native，不下发配置绝对路径。
 
@@ -223,7 +231,7 @@ contextWindow 与 maxTokens 是 Pi 解析结果中的正整数，无法确认时
 | Session / sessions | id→id TEXT PK；projectId→project_id TEXT NOT NULL FK projects.id RESTRICT；purpose→purpose TEXT NOT NULL DEFAULT ''（≤500 字符）；agentId→agent_id TEXT NULL FK agents.id RESTRICT；agentSnapshot→agent_snapshot_json TEXT NULL（合法引用对象）；nativeRef→native_ref_json TEXT NULL（合法对象）；createdAt/updatedAt→created_at/updated_at TEXT NOT NULL；endedAt→ended_at TEXT NULL；createRequestKeyHash/createRequestSha256→create_request_key_hash/create_request_sha256 TEXT NULL | id/project_id 不可变；created_at仅允许OPT-009显式排序调整，SQL触发器保留并按本章同ID重插提交；Agent 引用与快照同空或同有且身份一致，agent_id 创建后不可替换，ASSIST-014删除助手时与快照同时解除为NULL；其余快照仅显式采用同一Agent版本可更新；nativeRef 首次 NULL→值后不可修改；ended_at 仅 NULL→时间且不可清空。创建键两列同空或同有、64 位小写十六进制；新建必有，历史未知键保持 NULL，UNIQUE(project_id,create_request_key_hash) 仅约束非空键 |
 | Agent / agents | id TEXT PK；name TEXT NOT NULL（1..120）；description TEXT NULL（≤2000）；kind TEXT NULL（正式仅为project）；revision INTEGER NOT NULL ≥1；content_sha256 TEXT NULL（正式为64位小写十六进制）；status TEXT NOT NULL（active/disabled/archived）；created_at/updated_at TEXT NOT NULL | 新定义 id/created_at/kind 不可变，初始 revision=1；正文变化新建 revision+1 的不可变文件，更新目录索引；仅状态变化不产生正文版本。旧无 kind/hash 的记录只读待转换，不作为正式指导。ASSIST-014：删除直接物理移除目录记录，不写归档状态，也不因会话引用拒绝。关联sessions的agent_id/agent_snapshot_json同时置NULL；其余字段逐值保留，会话及Pi身份不变。选择文件指向已删除目录时有效选择派生为null，不回退SQL、不加载遗留版本；原始选择文件保留，下一次显式选择覆盖。所有已有版本文件保留 |
 
-本轮持久化取舍：保留旧state/status并双写会继续制造进程退出后虚假running及两份生命周期，因此移除；ended_at只保留迁移时的历史结束事实，不参与当前执行许可。创建键采用原Session表的两个有约束列承载，与Session存在性同事务，不增建幂等SQL表；文件journal只承载跨Pi/SQL边界的操作证据，不能替代归属/FK或保存对话。关系总览仍为Project→Session→唯一Pi树、Session→可空Agent精确版本；单个未决操作的证据附属于该独立项目Session（create准备时附属于确定的新Session ID），SQL表净变化仍为§4的-1。
+本轮持久化取舍：保留旧state/status并双写会继续制造进程退出后虚假running及两份生命周期，因此移除；ended_at只保留迁移时的历史结束事实，不参与当前执行许可。创建键采用原Session表的两个有约束列承载，与Session存在性同事务，不增建幂等SQL表；项目不再持久保存跨Pi/SQL边界的操作证据。关系总览仍为Project→Session→唯一Pi树、Session→可空Agent精确版本，SQL表净变化仍为§4的-1。
 
 Session的存在性由记录存在决定。ended_at只记录历史结束时间，新关闭不写入。安全DTO.status由连接租约派生open/closed，不再写sessions.status；sessions.state不再承载运行事实。两列在目标新空库移除；历史迁移须先校验 closed/ended_at 一致，旧 ended 且缺 ended_at、closed 且无时间或相互冲突的行阻止迁移并列出记录，由用户决定修复，不伪造时间。历史 state 中 starting/running/interrupting/unavailable 不自动转为执行结果，迁移前原值随归档保留，原生证据不明仍进入 unknown。旧 status=open 但有 ended_at 也须核对，不静默纠正。
 
@@ -249,7 +257,7 @@ DBUP-001记录的是此前记忆退役目标的已完成迁移，不涵盖BOT-RE
 
 所有字符串长度按 Unicode code point 计算；时间为 UTC ISO 字符串。ProjectDTO 为 §11 Project 字段加 writeETag；AgentDTO 为 id/name/description/kind/revision/contentSha256/status/createdAt/updatedAt/writeETag、markdown（string|null）、definition（{instructions,capabilities}|null）、legacy（boolean），正文从精确 Markdown 版本读取，不从 SQL 新正文列返回。缺失或摘要不符返回 ROLE_VERSION_MISSING/409，不伪造空正文；旧资料只读为 legacy=true、markdown/definition=null。
 
-SessionDTO 精确为 {id,projectId,purpose,agentId,agentSnapshot,status,createdAt,updatedAt,archived,organizationETag,lastUserInput,lastActivityAt,lastOpenedAt,previewUnavailable,writeETag,allowedActions,pendingOperations}，agentSnapshot 为 §7 的 AgentSnapshotRef、null 或旧引用的 {agentId:string,revision:number,legacy:true} 安全标识投影（不带原生路径/旧配置），status='open'|'closed'，来源为连接租约；pendingOperations 为 {operationId:string,operation:string,status:"running"|"unknown"}[]，只投影当前未决/活动记录，供重连后定位恢复；不返回载荷/键/证据原文。不返回 nativeRef、nativeMetadata、创建键或操作证据文件。writeETag 是对该对象持久可写事实的规范 JSON SHA-256，加双引号；不含连接status/运行活动/许可/采样，业务持久字段变化即变化。Project/Agent 同理，以其本对象持久字段计算；Agent 内容使用 revision/hash，不把运行状态写入 ETag。
+SessionDTO 精确为 {id,projectId,purpose,agentId,agentSnapshot,status,createdAt,updatedAt,archived,organizationETag,lastUserInput,lastActivityAt,lastOpenedAt,previewUnavailable,writeETag,allowedActions}，agentSnapshot 为 §7 的 AgentSnapshotRef、null 或旧引用的 {agentId:string,revision:number,legacy:true} 安全标识投影（不带原生路径/旧配置），status='open'|'closed'，来源为连接租约。不返回 nativeRef、nativeMetadata、创建键或操作证据文件。writeETag 是对该对象持久可写事实的规范 JSON SHA-256，加双引号；不含连接status/运行活动/许可/采样，业务持久字段变化即变化。Project/Agent 同理，以其本对象持久字段计算；Agent 内容使用 revision/hash，不把运行状态写入 ETag。
 
 allowedActions 是 Record<'send'|'steer'|'interrupt'|'end'|'restore'|'delete'|'compact'|'cancelCompaction'|'switchModel'|'fork'|'export'|'adoptAgent', {allowed:boolean,reason:string|null}>；允许时 reason=null，拒绝为 03 的稳定错误码。它是读取时快照，提交必须再次核验；无调用方运行 lease 时 send/steer/switchModel=false。动作先核验归属/许可；DEL-001删除门禁期间其他动作拒绝，新删除可复用进行中的结果。删除只受结构可写及实际SQL约束限制，其余动作继续按结构兼容、unknown、忙碌、模型/原生条件计算原因。只读 export 不要求结构可写、lease、默认模型可用或请求已确定；fork允许从有历史ended_at的源派生，但所属 Project 必须 active、源历史可读且无 unknown/执行操作，entryId 提交时另验。
 
@@ -259,15 +267,7 @@ send：active、未结束、有当前 lease/空闲句柄、模型可用、无 un
 
 ## 13. 独立项目会话操作证据（GAP-004）
 
-ProjectSessionOperationJournal 是应用的耐久副作用证据文件，不是对话、模型上下文或通用任务平台；仅覆盖独立项目 Session 的 create/open/restore、message、steer、switch-model、compact/compact-cancel、interrupt、end、adopt-agent、fork 与显式 recover 修改动作。它不拥有 Pi Session，不调用 Pi，不进入系统提示词或树，不影响 06 的 WorkspaceRequestJournal 或 GAP-006。SQL 表数量不增加。
-
-每个 operationId 的文件位于 .data/project-session-operations/<projectId的SHA256>/<operationId>.jsonl，路径只在服务端构造。operationId=SHA256(UTF8(JSON.stringify(['project-session-operation-v1',projectId,sessionId或空串,operation,Idempotency-Key])))；新建/派生 Session ID 分别为 's_'+SHA256(UTF8(JSON.stringify(['session-create-v1',projectId,key]))) 和 's_'+SHA256(UTF8(JSON.stringify(['session-fork-v1',projectId,sourceSessionId,key])))，使用完整64位摘要，不截短。普通创建与 fork 的 create_request_key_hash 均等于各自 operationId，create_request_sha256 为规范化用户载荷摘要；journal.keyHash=SHA256(UTF8(key))，不保存原始键。operationId 中 create 的 sessionId 使用空串、fork 使用源 Session ID；journal.sessionId 对 create 是确定的新 ID、对 fork 是源 ID，候选新 ID 存 evidence.resultSessionId。entryId 属于载荷，不属于键作用域，因此同源同键换节点必定409，不能与普通 create 共用结果。
-
-journal 每行包含 version=1、sequence、previousHash、recordHash、timestamp、operationId、projectId、sessionId（create 准备时为确定的新 ID）、operation、keyHash、payloadSha256、phase，以及 evidence。phase 为 prepared/observed/completed/failed/acknowledged；evidence 仅存原生身份、基线字节数/文件摘要、叶子、候选身份/摘要、目标型号或 Agent 引用、结果 DTO 所需业务 ID 与安全错误码，不存用户消息、参考文件、thinking、工具结果、认证或配置全文。哈希对除 recordHash 外本行规范 JSON 计算，序号及前链必须连续；首行 previousHash=null。新操作先独占创建文件，逐行 append+fsync，文件创建/候选发布同时 fsync 父目录，再进行副作用；completed/failed 不能重复执行。部分行、冲突记录、身份不符或坏哈希为 unknown，不截尾、重建或猜测成功。
-
-同一作用域键永久绑定载荷摘要；规范 JSON 使用递归对象键按 Unicode 字典序排序、数组原序、UTF-8、JSON 标准编码，缺省值先按 API 规则填充；不规范化正文/附件字节。key 是 1..128 个可见 ASCII 字符，缺失/非法返回 INVALID_IDEMPOTENCY_KEY/400。完成证据在业务行删除后仍保留为只读 tombstone；同键请求目标已删除返回 RESULT_GONE/410，不重建。历史无 journal 的会话可只读及精确打开；新操作前验证原生版本/身份，历史遗留未决调用无法证明完成时为 unknown，不能因 journal 缺失而认定安全。
-
-运行锁、lease、句柄与订阅仍仅在内存；journal 只证明已准备/已观察/已确认的边界，不把 prepared 当成模型已执行，不提供自动重放。恢复流程与客户端安全 DTO 见 03 §13。
+ProjectSessionOperationJournal已按OPERATION-JOURNAL-REMOVE-001退役。历史证据文件保持原状且应用不读取；不定义替代持久操作对象或unknown状态。创建去重继续使用Session现有create_request_key_hash/create_request_sha256，SQL和Pi归属不变。
 
 ## SEARCH-002｜工具搜索意图
 
@@ -317,7 +317,7 @@ ASSIST-013：直接输入/粘贴的润色材料、候选和原始错误原因属
 表数量不变，无Schema或历史库迁移。删除是显式API副作用：在同一SQLite事务读取关联sessions的所有列，逐行DELETE后INSERT同ID记录，仅agent_id和agent_snapshot_json改为NULL，其他列（含原生身份、创建幂等键及全部时间）逐值保留，以兼容现有禁止UPDATE助手身份的触发器；随后条件DELETE agents。中间记录不可见，任一步失败整体回滚，不关外键、不删改触发器、不调用会话删除服务、不触碰Pi文件。后续如增加引用sessions的关系须重新评估此兼容写法，不绕过实际外键。助手目录缺失代表已删除，版本损坏仍是错误，不将其视为删除。活动轮次保留已经装配的内存快照，下一轮及重新打开按无助手装配。
 
 ## ASSIST-011｜统一助手与项目规则
-当前目标替代AGENT-002～009、WAGENT-010中的助手正文与规则归属。新助手definition.format=4，仅含scope:global|project|workspace、source、systemPromptMode:inherit|replace、systemPrompt。scope=global时source必须为null，表示通用型，可用于任意会话，不拥有或隐含项目范围；其他scope的source必选独立项目或工作区；工作区projectIds=null表示整个工作区，非空唯一数组表示指定项目。inherit正文为空，replace非空且UTF-8≤256KiB。不再有generated/custom、projects正文、workspaceRules或助手AGENTS.md。版本仍由agents索引关联，agents/<id>/<revision>/definition.json以存储format=6保存完整定义并计算摘要；不增加SQL表或列，不迁移旧版本，旧格式只读兼容，编辑后显式保存新版本。
+当前目标替代AGENT-002～009、WAGENT-010中的助手正文与规则归属。新助手definition.format=4，仅含scope:global|project|workspace、source、systemPromptMode:inherit|replace|empty、systemPrompt。scope=global时source必须为null，表示通用型，可用于任意会话，不拥有或隐含项目范围；其他scope的source必选独立项目或工作区；工作区projectIds=null表示整个工作区，非空唯一数组表示指定项目。inherit/empty正文均为空；inherit继承Pi默认，empty显式不预设应用提示词；replace非空且UTF-8≤256KiB。不再有generated/custom、projects正文、workspaceRules或助手AGENTS.md。版本仍由agents索引关联，agents/<id>/<revision>/definition.json以存储format=6保存完整定义并计算摘要；不增加SQL表或列，不迁移旧版本，旧格式只读兼容，编辑后显式保存新版本。
 项目规则是独立持久事实，归属于独立项目ID或工作区ID+成员项目ID，不属于助手。存储于agents/project-rules/<归属键SHA256>/<revision>/AGENTS.md；state.json记录format、identity、revision、contentSha256、enabled，原子切换，正文版本不可变。缺失状态为revision=0、enabled=false；首次生成仍默认关闭，生成成功保持原开关；只允许已有正文时开启。不改源项目AGENTS.md，不复制历史助手规则。开关与版本进入writeETag及运行时配置指纹。没有SQL迁移，state损坏拒绝读写，不自动重置。
 
 
@@ -326,7 +326,7 @@ RULEGEN-001：项目规则生成任务是独立于正式规则版本的持久事
 
 ## RUN-001｜单轮运行统计
 
-RUN-002：取消新增统计持久快照。最新轮Token仅从Pi原生assistant usage派生，轮次范围复用现有请求journal的原生entryIds前后边界；不持久保存Token或耗时、不创建统计文件或表。项目读取最新message操作的baseline/after，Workspace根workspace_request及result附带entryIds边界（steer归原请求）；缺少可信边界返回latestRunUsage=null，不以最后user猜测轮次。终态缺失或失败、用量缺失标complete=false。耗时与实时统计仅保留globalThis进程共享快照（Session ID为键，服务实例重建及页面切换不清除），重启后耗时不可用；关闭/结束保留内存，删除清除。既有统计文件不自动读取、迁移或删除。Session累计Token是另一派生值，按Pi getSessionStats全树口径，读取已有全部原生entries（包含非活动分支及压缩前历史），汇总assistant、带usage的toolResult、usage、带usage的compaction/branch_summary中的input/output/cacheRead/cacheWrite，不额外累计reasoning，也不把summary中的tokensBefore视作用量。累计不改变历史轮次展示；无记录为0，缺失/非法助手用量标不完整，无可用记录时为null。不另存累计值或创建摘要。来源为该次Runtime.send期间的Pi assistant message_end.usage；仅累加本次调用，不扫描或差减历史。工具循环与steer消费属于原轮次，thinking已计入output不重复累加。缺失/非法用量或无有效响应标记不完整；费用不在本次范围。服务端以单调时钟从接受根请求至结束计算durationMs。统计不额外写SQL、配置文件、journal或Pi transcript（请求边界复用既有执行journal），不更改Session/nativeRef归属；原生消息usage照常保留。
+RUN-002：取消新增统计持久快照。最新轮Token仅从Pi原生assistant usage派生，轮次范围使用原生entryIds前后边界（两类均仅进程内）；不持久保存Token或耗时、不创建统计文件或表。项目读取最近一次发送的进程内before/after，Workspace根workspace_request及result附带entryIds边界（steer归原请求）；缺少可信边界返回latestRunUsage=null，不以最后user猜测轮次。终态缺失或失败、用量缺失标complete=false。耗时与实时统计仅保留globalThis进程共享快照（Session ID为键，服务实例重建及页面切换不清除），重启后耗时不可用；关闭/结束保留内存，删除清除。既有统计文件不自动读取、迁移或删除。Session累计Token是另一派生值，按Pi getSessionStats全树口径，读取已有全部原生entries（包含非活动分支及压缩前历史），汇总assistant、带usage的toolResult、usage、带usage的compaction/branch_summary中的input/output/cacheRead/cacheWrite，不额外累计reasoning，也不把summary中的tokensBefore视作用量。累计不改变历史轮次展示；无记录为0，缺失/非法助手用量标不完整，无可用记录时为null。不另存累计值或创建摘要。来源为该次Runtime.send期间的Pi assistant message_end.usage；仅累加本次调用，不扫描或差减历史。工具循环与steer消费属于原轮次，thinking已计入output不重复累加。缺失/非法用量或无有效响应标记不完整；费用不在本次范围。服务端以单调时钟从接受根请求至结束计算durationMs。统计不额外写SQL、配置文件、journal或Pi transcript（项目边界仅进程内，两类边界均仅进程内），不更改Session/nativeRef归属；原生消息usage照常保留。
 
 
 ## 图片工作台

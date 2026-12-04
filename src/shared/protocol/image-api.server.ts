@@ -375,6 +375,8 @@ function events(request: Request, service: ImageWorkbenchService) {
       let closed = false,
         running = false,
         dirty = false;
+      let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+      let lastRefresh = 0;
       const revisions = new Map<string, string>();
       const close = () => {
         if (closed) return;
@@ -421,9 +423,11 @@ function events(request: Request, service: ImageWorkbenchService) {
         dirty = true;
         if (running) return;
         running = true;
-        queueMicrotask(() => {
+        refreshTimer = setTimeout(() => {
+          refreshTimer = undefined;
           try {
             if (closed) return;
+            lastRefresh = performance.now();
             dirty = false;
             resource("tasks", () =>
               service.listTasks(filter, null, cursor, pageLimit),
@@ -444,7 +448,7 @@ function events(request: Request, service: ImageWorkbenchService) {
             running = false;
             if (dirty && !closed) refresh();
           }
-        });
+        }, lastRefresh ? Math.max(0, 100 - (performance.now() - lastRefresh)) : 0);
       };
       const heartbeat = setInterval(() => {
         if (!closed) {
@@ -458,6 +462,7 @@ function events(request: Request, service: ImageWorkbenchService) {
       cleanup = () => {
         closed = true;
         clearInterval(heartbeat);
+        if (refreshTimer !== undefined) clearTimeout(refreshTimer);
         service.changes.off("change", refresh);
         request.signal.removeEventListener("abort", close);
       };

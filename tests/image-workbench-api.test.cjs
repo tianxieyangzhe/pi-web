@@ -940,6 +940,35 @@ test("image HTTP: restart initialization ends old queued work, preserves files, 
     200,
   );
 });
+test("image HTTP: SSE coalesces burst updates and cancels scheduled reads on disconnect", async () => {
+  const { EventEmitter } = require('node:events');
+  const changes = new EventEmitter();
+  let reads = 0, revision = 0;
+  const handle = createImageApi({
+    changes,
+    validateSubscription() { return null; },
+    listTasks() { reads++; return {items: [], revision}; },
+  });
+  const response = await handle(new Request('http://test/api/images/events'), ['events']);
+  const reader = response.body.getReader();
+  try {
+    assert.equal(response.status, 200);
+    assert.equal(reads, 0, 'initial reads yield to the event loop');
+    await reader.read();
+    assert.equal(reads, 1);
+    for (let i = 0; i < 50; i++) { revision++; changes.emit('change'); }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reads, 1, 'burst does not re-read history for each event');
+    const next = await reader.read();
+    assert.match(new TextDecoder().decode(next.value), /"revision":50/);
+    assert.equal(reads, 2);
+    changes.emit('change');
+  } finally { await reader.cancel(); }
+  await new Promise(resolve => setTimeout(resolve, 130));
+  assert.equal(reads, 2, 'disconnect cancels pending refresh');
+  assert.equal(changes.listenerCount('change'), 0);
+});
+
 test("image HTTP: SSE sends complete snapshots and disconnect only releases transport listeners", async (t) => {
   const f = await fixture(t);
   const c = await f.create();

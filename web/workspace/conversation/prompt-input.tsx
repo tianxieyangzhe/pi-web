@@ -22,7 +22,8 @@ const draftVersions = new Map<string, number>();
 export function shouldSubmitOnEnter(event: Pick<KeyboardEvent<HTMLElement>, 'key' | 'shiftKey' | 'nativeEvent'>, compositionActive: boolean) {
   return event.key === 'Enter' && !event.shiftKey && !compositionActive && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229;
 }
-export function PromptInput({ placeholder, running, stopping = false, blocked = false, draftKey, blockedReason, inputHistory = [], onSubmit, onStop, referenceProjects = [], listReferenceFiles, assistantProjectId, assistantWorkspaceId, assistantName, onSelectAssistant, contextFiles, onAddContextFiles, onRemoveContextFile }: {
+export function PromptInput({ runOperation, placeholder, running, stopping = false, blocked = false, draftKey, blockedReason, inputHistory = [], onSubmit, onStop, referenceProjects = [], listReferenceFiles, assistantProjectId, assistantWorkspaceId, assistantName, onSelectAssistant, contextFiles, onAddContextFiles, onRemoveContextFile }: {
+  runOperation?: import('./use-session-tree').SessionOperationRunner;
   placeholder: string; running: boolean; stopping?: boolean; blocked?: boolean; draftKey?: string; blockedReason?: string;
   inputHistory?: readonly string[];
   onSubmit: (value: string, references: MessageReference[], webSearch?: boolean, toolSearch?: boolean, tools?: ToolOptions) => void | Promise<void>;
@@ -44,12 +45,12 @@ export function PromptInput({ placeholder, running, stopping = false, blocked = 
   useEffect(() => {
     if (!canConfigureTools) { setCatalog(null); setToolSelection(null); setCatalogError(''); return; }
     const controller = new AbortController();
-    void fetch('/api/tools', { signal: controller.signal, cache: 'no-store' }).then(async response => {
+    const timer = setTimeout(() => { void fetch('/api/tools', { signal: controller.signal, cache: 'no-store' }).then(async response => {
       if (!response.ok) throw new Error('无法加载工具目录');
       const body: { data: ToolCatalog } = await response.json();
       if (!controller.signal.aborted) { setCatalog(body.data); setCatalogError(''); }
-    }).catch(() => { if (!controller.signal.aborted) setCatalogError('无法加载工具目录'); });
-    return () => controller.abort();
+    }).catch(() => { if (!controller.signal.aborted) setCatalogError('无法加载工具目录'); }); }, 0);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [canConfigureTools]);
   const selectedTools = toolSelection ?? [
     ...(catalog?.items.filter(item => item.defaultSelected).map(item => item.id) ?? []),
@@ -129,6 +130,7 @@ export function PromptInput({ placeholder, running, stopping = false, blocked = 
     history.current = null; submitLock.current = true; setSubmitting(true); change('');
     const submittedVersion = submittedKey ? draftVersions.get(submittedKey) : localVersion.current;
     try {
+      await (runOperation ?? (async work=>work()))(async()=>{
       const uploads=await Promise.all(references.map(readReference));
       const options = canConfigureTools && !running && catalog ? {
         enabledTools: selectedItems.filter(item => item.kind === 'tool').map(item => item.id),
@@ -136,15 +138,21 @@ export function PromptInput({ placeholder, running, stopping = false, blocked = 
       } : undefined;
       await onSubmit(next, uploads, !running && searchMode === 'builtin', canConfigureTools ? !running && searchMode === 'tool' : undefined, options);
       if(currentKey.current===submittedKey)setReferences([]);
+      });
     }
     catch(error) {
-      if(currentKey.current===submittedKey&&references.length)setReferenceError(error instanceof Error?error.message:'上传附件发送失败');
+      if(currentKey.current===submittedKey&&references.length){
+        setReferenceError(error instanceof Error?error.message:'上传附件发送失败');
+        setReferences(current=>[...new Set([...references,...current])]);
+      }
       if (submittedKey) {
-        if (draftVersions.get(submittedKey) === submittedVersion) {
-          drafts.set(submittedKey, submittedValue);
-          if (currentKey.current === submittedKey) { currentValue.current = submittedValue; setValue(submittedValue); }
-        }
-      } else if (currentKey.current === submittedKey && localVersion.current === submittedVersion) { currentValue.current = submittedValue; setValue(submittedValue); }
+        const restored=draftVersions.get(submittedKey)===submittedVersion?submittedValue:[submittedValue,drafts.get(submittedKey)].filter(Boolean).join('\n');
+        drafts.set(submittedKey,restored);draftVersions.set(submittedKey,(draftVersions.get(submittedKey)??0)+1);
+        if(currentKey.current===submittedKey){currentValue.current=restored;setValue(restored);}
+      } else if(currentKey.current===submittedKey){
+        const restored=localVersion.current===submittedVersion?submittedValue:[submittedValue,currentValue.current].filter(Boolean).join('\n');
+        currentValue.current=restored;localVersion.current++;setValue(restored);
+      }
     } finally { submitLock.current = false; setSubmitting(false); }
   }
   function onPaste(event: ClipboardEvent<HTMLDivElement>) {
@@ -193,7 +201,7 @@ export function PromptInput({ placeholder, running, stopping = false, blocked = 
     if (shouldSubmitOnEnter(event, compositionActive.current)) { event.preventDefault(); void submit(); }
   }
   return <form className="prompt-input flex w-full! flex-wrap items-start rounded-lg!" onKeyDownCapture={onEscape} onSubmit={submit} onDragOver={onDragOver} onDrop={onDrop}>
-    <InlineComposerEditor key={draftKey} editorRef={editor} attachments={references.map(fileAttachment)} value={value} onChange={event => { history.current = null; change(event.target.value);const ids=new Set(attachmentIds(event.target.value));setReferences(items=>items.filter(file=>ids.has(fileId(file)))); }} onCompositionStart={() => { compositionActive.current = true; }} onCompositionEnd={() => { compositionActive.current = false; }} onKeyDown={onKeyDown} onPaste={onPaste} placeholder={running ? '输入补充或纠正指令…' : placeholder} disabled={submitting || stopping} />
+    <InlineComposerEditor key={draftKey} editorRef={editor} attachments={references.map(fileAttachment)} value={value} onChange={event => { history.current = null; change(event.target.value);const ids=new Set(attachmentIds(event.target.value));setReferences(items=>items.filter(file=>ids.has(fileId(file)))); }} onCompositionStart={() => { compositionActive.current = true; }} onCompositionEnd={() => { compositionActive.current = false; }} onKeyDown={onKeyDown} onPaste={onPaste} placeholder={running ? '输入补充或纠正指令…' : placeholder} disabled={false} />
     <div className="prompt-input__references min-w-0 flex-1 gap-x-3! gap-y-0.5! py-1! [&_.reference-picker__trigger]:py-0.5!">
       {identity?.user?.name === 'admin' && <>
         <ResourceReferencePicker key={`assistant:${draftKey}`} kind="assistant" assistantName={assistantName} projectId={assistantProjectId} workspaceId={assistantWorkspaceId} disabled={filesDisabled||!onSelectAssistant} onSelect={addFiles} onSelectAssistant={selectAssistant} />

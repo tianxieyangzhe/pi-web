@@ -5,8 +5,8 @@ import { ErrorToast } from '../conversation/error-toast';
 import { sessionLabel,sessionActivity } from './session-label';
 type Item={purpose:string;id:string;createdAt:string;archived:boolean;organizationETag:string;status:'open'|'closed';lastOpenedAt:string|null;lastUserInput:string|null;previewUnavailable:boolean};
 /** Both sidebars project the same organization API; list order still comes from SQL. */
-export function SessionList<T extends Item>({items,base,selectedId,isRunning,onSelect,onDelete,deleting}:{items:T[];base:string;selectedId?:string;isRunning:(item:T)=>boolean;onSelect:(item:T)=>void;onDelete:(item:T)=>void;deleting:boolean}){
-  const [showArchived,setShowArchived]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+export function SessionList<T extends Item>({items,base,selectedId,isRunning,onSelect,onDelete,deleting,initialLimit}:{initialLimit?:number;items:T[];base:string;selectedId?:string;isRunning:(item:T)=>boolean;onSelect:(item:T)=>void;onDelete:(item:T)=>void;deleting:boolean}){
+  const [showArchived,setShowArchived]=useState(false),[showAll,setShowAll]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const lock=useRef(false),drag=useRef<{id:string;archived:boolean}|null>(null);
   async function change(item:T,body:{archived:boolean}|{beforeId:string|null}){
     if(lock.current||deleting)return;lock.current=true;setBusy(true);setError('');
@@ -17,13 +17,14 @@ export function SessionList<T extends Item>({items,base,selectedId,isRunning,onS
     }catch(cause){setError(cause instanceof Error?cause.message:'会话整理失败');}
     finally{lock.current=false;setBusy(false);}
   }
-  const descending=[...items].reverse(),archived=descending.filter(item=>item.archived);
+  const descending=[...items].reverse(),archived=descending.filter(item=>item.archived),unarchivedCount=descending.length-archived.length;
   function group(archivedGroup:boolean){
     const rows=descending.filter(item=>!!item.archived===archivedGroup);
+    const visibleRows=!archivedGroup&&!showAll&&initialLimit!==undefined?rows.slice(0,initialLimit):rows;
     return <div role="group" aria-label={archivedGroup?'已归档会话':'未归档会话'} onDragOver={event=>{if(drag.current?.archived===archivedGroup&&!busy){event.preventDefault();event.dataTransfer.dropEffect='move';}}} onDrop={event=>{
       if(!drag.current||drag.current.archived!==archivedGroup)return;event.preventDefault();const item=rows.find(row=>row.id===drag.current?.id);drag.current=null;if(item)void change(item,{beforeId:null});
     }}>
-      {rows.map((session,index)=>{
+      {visibleRows.map((session,index)=>{
         const label=sessionLabel(session),running=isRunning(session),active=selectedId===session.id;
         return <div key={session.id} draggable={!busy&&!deleting&&!!session.organizationETag} onDragStart={event=>{drag.current={id:session.id,archived:archivedGroup};event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',session.id);}} onDragEnd={()=>{drag.current=null;}} onDragOver={event=>{if(drag.current?.archived===archivedGroup&&!busy){event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect='move';}}} onDrop={event=>{
           if(!drag.current||drag.current.archived!==archivedGroup)return;event.preventDefault();event.stopPropagation();const item=rows.find(row=>row.id===drag.current?.id);drag.current=null;if(item)void change(item,{beforeId:session.id});
@@ -42,5 +43,5 @@ export function SessionList<T extends Item>({items,base,selectedId,isRunning,onS
       {rows.length>0&&<div className="h-2" aria-hidden="true"/>}
     </div>;
   }
-  return <><ErrorToast message={error} onDismiss={()=>setError('')}/>{group(false)}{archived.length>0&&<><Button variant="ghost" size="row" type="button" aria-expanded={showArchived} onClick={()=>setShowArchived(value=>!value)}>已归档 · {archived.length}{showArchived?' · 收起':' · 展开'}</Button>{showArchived&&group(true)}</>}</>;
+  return <><ErrorToast message={error} onDismiss={()=>setError('')}/>{group(false)}{initialLimit!==undefined&&unarchivedCount>initialLimit&&<Button variant="ghost" size="row" type="button" aria-expanded={showAll} onClick={()=>setShowAll(value=>!value)}>{showAll?`收起 · 显示${initialLimit}条`:`显示全部 · ${unarchivedCount}条`}</Button>}{archived.length>0&&<><Button variant="ghost" size="row" type="button" aria-expanded={showArchived} onClick={()=>setShowArchived(value=>!value)}>已归档 · {archived.length}{showArchived?' · 收起':' · 展开'}</Button>{showArchived&&group(true)}</>}</>;
 }

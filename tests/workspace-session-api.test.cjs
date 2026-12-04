@@ -1,21 +1,10 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {fixture}=require('./workspace-fixture.cjs');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-test('a failed settlement journal write remains unknown rather than creating a false failure receipt',async()=>{
- const f=fixture();try{
-  const {DomainError}=require('../src/domain/errors.ts');
-  const w=await f.service.save(null,{name:'Work',projects:[{rootPath:f.a}],defaultProjectIndex:0},'w');const s=f.service.createSession(w.id,{},'s'),opened=await f.service.open(w.id,s.id);
-  const append=f.runtime.requestEntry.bind(f.runtime);f.runtime.requestEntry=(handle,type,data)=>{if(type==='workspace_request_result')throw new DomainError('REQUEST_UNKNOWN','journal unavailable',409,true);return append(handle,type,data);};
-  await f.service.accept(w.id,s.id,{content:'request'},'m',opened.leaseId);f.finish();await tick();
-  assert.equal(f.persisted.get(s.id).length,1);assert.equal((await f.service.recover(w.id,s.id,'inspect')).pending.length,1);
-  await assert.rejects(f.service.accept(w.id,s.id,{content:'new'},'m2',opened.leaseId),e=>e.code==='REQUEST_UNKNOWN');
-  f.service.close(s.id,opened.leaseId);
- }finally{f.close();}
-});
 test('HTTP endpoints enforce scope, unknown fields, idempotency, conditional writes and non-caching responses',async()=>{
  const f=fixture();try{
-  const {createWorkspaceApi}=require('../src/shared/protocol/workspace-api.server.ts'),handle=createWorkspaceApi(f.service);
-  async function call(method,segments,body,headers={}){const response=await handle(new Request('http://localhost/api/workspaces/'+segments.join('/'),{method,headers:{'content-type':'application/json',...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),segments);assert.equal(response.headers.get('cache-control'),'no-store');return {status:response.status,payload:response.status===204?null:await response.json()};}
+  const {createWorkspaceApi}=require('./support/controlled-workspace-api.cjs'),handle=createWorkspaceApi(f.service);
+  async function call(method,segments,body,headers={}){const response=await handle(new Request('http://localhost/api/workspaces/'+segments.join('/'),{method,headers:{origin:'http://localhost','content-type':'application/json',...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),segments);assert.equal(response.headers.get('cache-control'),'no-store');return {status:response.status,payload:response.status===204?null:await response.json()};}
   const body={name:'Work',projects:[{rootPath:f.a}],defaultProjectIndex:0};
   assert.equal((await call('POST',[],body)).status,428);
   const created=await call('POST',[],body,{'idempotency-key':'w'});assert.equal(created.status,201);const w=created.payload.data;
@@ -48,7 +37,7 @@ test('workspace service opens exactly one Pi per session, checks lease, retains 
  t.mock.timers.tick(301_000);
  assert.equal(interrupts, 0);
  assert.equal(f.handles.has(s.id),true);
- f.finish();await tick();assert.equal(f.persisted.get(s.id).at(-1).type,'workspace_request_result');
+ f.finish();await tick();assert.equal(f.persisted.get(s.id).length,0);
  const opened=await f.service.open(w.id,s.id);await f.service.accept(w.id,s.id,{content:'  original text  '},'msg',opened.leaseId);assert.equal(f.sent.length,1);
  await assert.rejects(f.service.accept(w.id,s.id,{content:'changed'},'msg',opened.leaseId),e=>e.code==='IDEMPOTENCY_CONFLICT');
  await f.service.accept(w.id,s.id,{content:'stop explicitly'},'stop',opened.leaseId);
@@ -56,17 +45,9 @@ test('workspace service opens exactly one Pi per session, checks lease, retains 
  assert.equal(interrupts, 1);
  f.service.close(s.id,opened.leaseId);
  }finally{f.close();}});
-test('unknown persisted evidence blocks writes and configuration; explicit acknowledgement never replays prompt',async()=>{const f=fixture();try{
- const w=await f.service.save(null,{name:'Work',projects:[{rootPath:f.a}],defaultProjectIndex:0},'w');const s=f.service.createSession(w.id,{},'s');const opened=await f.service.open(w.id,s.id);const handle=f.handles.get(s.id);f.runtime.requestEntry(handle,'workspace_request',{key:'uncertain',hash:'hash'});
- await assert.rejects(f.service.accept(w.id,s.id,{content:'new'},'new',opened.leaseId),e=>e.code==='REQUEST_UNKNOWN');
- await assert.rejects(f.service.save(w.id,{name:'Other',projects:w.projects.map(p=>({id:p.id,rootPath:p.rootPath})),defaultProjectIndex:0},w.writeETag),e=>e.code==='REQUEST_UNKNOWN');
- assert.equal((await f.service.recover(w.id,s.id,'inspect')).pending.length,1);await f.service.recover(w.id,s.id,'acknowledge-unknown');assert.equal((await f.service.recover(w.id,s.id,'inspect')).pending.length,0);assert.equal(f.sent.length,0);
- assert.throws(()=>f.service.session('another',s.id),e=>e.code==='NOT_FOUND');f.service.close(s.id,opened.leaseId);
- }finally{f.close();}});
-
 test('workspace message API assembles all member roots and rejects conflicts before Pi request evidence', async () => {
  const { prepareToolRun } = require('../src/bootstrap/tool-configuration.server.ts');
- const { createWorkspaceApi } = require('../src/shared/protocol/workspace-api.server.ts');
+ const { createWorkspaceApi } = require('./support/controlled-workspace-api.cjs');
  const { join } = require('node:path');
  const f = fixture({ prepareTools: prepareToolRun });
  try {

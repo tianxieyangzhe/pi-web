@@ -133,7 +133,7 @@ function renderBlocks(source: string, prefix: string, formulas: Map<string, Form
       index += 1;
       while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) codeLines.push(lines[index++]);
       if (index < lines.length) index += 1;
-      blocks.push(<pre className="m-0 max-w-full overflow-auto rounded-lg border border-[#e2e9f4] bg-[#f6f8fc] p-3 font-mono text-xs leading-relaxed text-[#29364c]" key={`${prefix}-${blocks.length}`}><code className={fence[1] ? `language-${fence[1]}` : undefined}>{codeLines.join("\n")}</code></pre>);
+      blocks.push(<div className="min-w-0 max-w-full overflow-x-auto overflow-y-hidden rounded-lg border border-[#e2e9f4] bg-[#f6f8fc]" key={`${prefix}-${blocks.length}`}><pre className="m-0 min-w-max whitespace-pre p-3 font-mono text-xs leading-5 text-[#29364c] [overflow-wrap:normal]"><code className={`block [font:inherit]${fence[1] ? ` language-${fence[1]}` : ""}`}>{codeLines.join("\n")}</code></pre></div>);
       continue;
     }
 

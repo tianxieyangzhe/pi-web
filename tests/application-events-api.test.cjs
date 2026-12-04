@@ -126,6 +126,18 @@ for(const scope of ['project','workspace'])test(`GET events pushes ${scope} full
   assert.deepEqual((await s.next(messages)).data,final);assert.equal(f.fileReads,initialFileReads+1);
  }finally{await s?.close();f.close();}
 });
+test('GET events yields between resource snapshots and stops pending reads when cancelled',async()=>{
+ const reads=[],abort=new AbortController();
+ const response=applicationEventResponse(new Request('http://localhost/api/events?resources='+encodeURIComponent(JSON.stringify(['catalog','navigation'])),{signal:abort.signal}),resource=>({matches:()=>true,read:()=>{reads.push(resource);return {resource};}}));
+ const s=stream(response);
+ assert.deepEqual(reads,['catalog'],'second resource waits for the next event-loop turn');
+ assert.equal((await s.next('catalog')).data.resource,'catalog');
+ abort.abort();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(reads,['catalog'],'cancelled connection does not read remaining resources');
+ await s.close();
+});
+
 test('GET events serializes slow snapshot reads, merges concurrent changes, and releases listeners on abort',async()=>{
  let value=0,reads=0,release;const abort=new AbortController();
  const response=applicationEventResponse(new Request('http://localhost/api/events?resources=%5B%22navigation%22%5D',{signal:abort.signal}),()=>({matches:()=>true,read:async()=>{reads++;const snapshot=value;if(reads===1)await new Promise(resolve=>{release=resolve;});return snapshot;}}));

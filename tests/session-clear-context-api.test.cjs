@@ -34,9 +34,7 @@ async function setup(mode){
     const input={session:{...s,projectId:p.id,state:'idle',nativeRef:ref,agentSnapshot:null},workingDirectory:ref.cwd,projectSession:mode==='project',...(mode==='workspace'?{workspace:{id:w.id}}:{})};
     handle=await runtime.restore(input);
     let changes=0,lease='lease';
-    const operations=require('../src/infrastructure/projects/operation-journal.server.ts').createProjectOperationStore(f.root);
-    const assertKnown=(owner,id)=>{if(operations.list(owner,id).some(r=>!['completed','failed','acknowledged'].includes(r.phase)))throw new (require('../src/domain/errors.ts').DomainError)('REQUEST_UNKNOWN','pending',409,true);};
-    const nativeContext=require('../src/application/native-context-service.ts').createNativeContextService({sessions,projects,runtime,operations,assertWritable:()=>{},assertKnown,changed:()=>changes++,assertLease:(_id,value)=>{if(value!==lease)throw new (require('../src/domain/errors.ts').DomainError)('RUNTIME_NOT_OPEN','bad lease',409,true);}});
+    const nativeContext=require('../src/application/native-context-service.ts').createNativeContextService({sessions,projects,runtime,assertWritable:()=>{},changed:()=>changes++,assertLease:(_id,value)=>{if(value!==lease)throw new (require('../src/domain/errors.ts').DomainError)('RUNTIME_NOT_OPEN','bad lease',409,true);}});
     services={nativeContext,projectSessions:{get:(owner,id)=>{const value=sessions.get(id);if(!value||value.projectId!==owner)throw new (require('../src/domain/errors.ts').DomainError)('NOT_FOUND','missing',404,true);return value;}}};
     const service=require('../src/application/workspace-service.ts').createWorkspaceService({repository:f.repository,directories:require('../src/infrastructure/workspaces/directories.server.ts').workspaceDirectories,runtime});
     let route;
@@ -48,7 +46,7 @@ async function setup(mode){
       const response=mode==='project'?await route(request,{params:Promise.resolve({projectId:targetOwner,sessionId:s.id})},'context/clear'):await route(request,[targetOwner,'sessions',s.id,'context/clear']);
       return {status:response.status,...await response.json()};
     }
-    return {...f,pi,runtime,handle,s,ref,call,input,operations,service,owner,lease,sessions,projects,changes:()=>changes,async cleanup(){if(mode==='workspace')service.close(s.id,lease);await runtime.close(handle);f.close();}};
+    return {...f,pi,runtime,handle,s,ref,call,input,service,owner,lease,sessions,projects,changes:()=>changes,async cleanup(){if(mode==='workspace')service.close(s.id,lease);await runtime.close(handle);f.close();}};
   }catch(error){if(handle)await runtime.close(handle);f?.close();throw error;}
   finally{Module._load=load;}
 }
@@ -76,16 +74,19 @@ for(const mode of ['project','workspace'])test(`${mode} context clear HTTP API p
     else assert.deepEqual(f.repository.session(f.owner,f.s.id).nativeRef,f.ref);
   }finally{await f.cleanup();}
 });
-for(const mode of ['project','workspace'])test(`${mode} context clear API serializes concurrent writes and preserves unknown results without retry`,{timeout:5000},async()=>{
+for(const mode of ['project','workspace'])test(`${mode} context clear API serializes concurrent writes and reports failures without a recovery gate`,{timeout:5000},async()=>{
   const f=await setup(mode);
   try{
     let enter,release;const entered=new Promise(resolve=>{enter=resolve;}),wait=new Promise(resolve=>{release=resolve;});
     f.runtime.clearContext=async()=>{enter();await wait;throw Error('controlled persistence failure');};
     const pending=f.call();await entered;
     const conflict=await f.call({key:'concurrent'});assert.equal(conflict.status,409);assert.equal(conflict.error.code,'SESSION_BUSY');
-    release();const failed=await pending;assert.equal(failed.status,409);assert.equal(failed.error.code,'REQUEST_UNKNOWN');
-    const after=fs.readFileSync(f.ref.sessionFile,'utf8');
-    assert.equal((await f.call()).error.code,'REQUEST_UNKNOWN');assert.equal((await f.call({key:'new-key'})).error.code,'REQUEST_UNKNOWN');
-    assert.equal(fs.readFileSync(f.ref.sessionFile,'utf8'),after);
+    release();const failed=await pending;
+    {
+      assert.equal(failed.status,500);assert.equal(failed.error.code,'INTERNAL_ERROR');
+      const original=f.runtime.clearContext;let called=0;f.runtime.clearContext=async(...args)=>{called++;return original(...args);};
+      assert.equal((await f.call()).status,500);assert.equal(called,0,'same key returns the original failure');
+      assert.equal((await f.call({key:'new-key'})).status,500);assert.equal(called,1,'a new key reaches runtime without recovery');return;
+    }
   }finally{await f.cleanup();}
 });

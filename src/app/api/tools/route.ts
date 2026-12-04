@@ -1,6 +1,6 @@
 import { assertAdminActor, currentIdentity, withUserRequest } from '@/application/user-actor';
 import { getGuestToolCatalog, getToolCatalog } from '@/bootstrap/tool-configuration.server';
-import { DomainError } from '@/domain/errors';
+import { DomainError, isDomainError } from '@/domain/errors';
 import { dataResponse, errorResponse } from '@/shared/protocol/api';
 
 export const runtime = 'nodejs';
@@ -17,5 +17,5 @@ export function GET(request: Request) {
       return dataResponse(getToolCatalog(), { headers: { 'cache-control': 'no-store' } });
     });
   }
-  catch (error) { return errorResponse(error instanceof DomainError ? error : new DomainError('TOOL_CATALOG_UNAVAILABLE', '无法读取工具目录', 503, true)); }
+  catch (error) { return errorResponse(isDomainError(error) ? error : new DomainError('TOOL_CATALOG_UNAVAILABLE', '无法读取工具目录', 503, true)); }
 }

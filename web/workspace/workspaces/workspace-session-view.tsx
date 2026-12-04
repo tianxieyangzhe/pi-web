@@ -29,7 +29,6 @@ export function WorkspaceSessionView({ renderFilePreview, scrollRevision, onOpen
 }) {
   const [current, setCurrent] = useState(initial);
   const [stopping, setStopping] = useState(false);
-  const [, setCompacting] = useState(false);
   const [selected,setSelected]=useState<string|null>(null);
   const [filesProjectId,setFilesProjectId]=useState<string|null>(initial.defaultProjectId);
   const [filePreview,setFilePreview]=useState<{projectId:string;preview:FilePreview}|null>(null);
@@ -61,9 +60,9 @@ export function WorkspaceSessionView({ renderFilePreview, scrollRevision, onOpen
   const contextApi = useMemo(() => ({
     inspect: () => workspaceApi.context(workspace.id, initial.id),
     clear: () => workspaceApi.clearContext(workspace.id, initial.id, tree.leaseId??''),
-    compact: () => workspaceApi.compact(workspace.id, initial.id),
+    compact: async () => {const result=await workspaceApi.compact(workspace.id, initial.id);tree.setCompacting(result.compactionState==='running');return result;},
     cancel: () => workspaceApi.compact(workspace.id, initial.id, true),
-  }), [workspace.id, initial.id, tree.leaseId]);
+  }), [workspace.id, initial.id, tree.leaseId, tree.setCompacting]);
   const projects = useMemo(() => workspace.projects.map(project => ({
     ...project, description: null, kind: 'code' as const, status: 'active' as const,
   })), [workspace.projects]);
@@ -103,13 +102,13 @@ export function WorkspaceSessionView({ renderFilePreview, scrollRevision, onOpen
         <div className={`${filePreview&&previewProject?'hidden w-[280px] min-w-0 shrink-0 overflow-hidden border-r border-slate-200 md:block':'w-full'} min-h-0 overflow-auto`}>
           <FileBrowser key={`${workspace.id}:${fileProject.id}:${fileProject.rootPath}`} projectId={fileProject.id} projectName={fileProject.name} rootPath={fileProject.rootPath} fileApi={fileApi} onOpenFile={preview=>setFilePreview({projectId:fileProject.id,preview})}/>
         </div>
-        {filePreview&&previewProject&&<div className="min-w-0 flex-1"><FilePreviewPane onBack={()=>setFilePreview(null)} fileBase={`/api/workspaces/${encodeURIComponent(workspace.id)}/projects/${encodeURIComponent(previewProject.id)}/files`} onSetReference={()=>tree.addContextFiles([{projectId:previewProject.id,path:filePreview.preview.path}])} referenceDisabled={!controller.ready||tree.running||tree.compacting||stopping||!tree.leaseId} referenced={tree.contextFiles.some(file=>file.projectId===previewProject.id&&file.path===filePreview.preview.path)} key={`${previewProject.id}:${filePreview.preview.path}`} projectName={previewProject.name} rootPath={previewProject.rootPath} preview={filePreview.preview} onClose={()=>setFilePreview(null)} onDownload={()=>workspaceApi.downloadFile(workspace.id,previewProject.id,filePreview.preview.path)} loadPdf={signal=>workspaceApi.readFileBlob(workspace.id,previewProject.id,filePreview.preview.path,signal)}/></div>}
+        {filePreview&&previewProject&&<div className="min-w-0 flex-1"><FilePreviewPane onBack={()=>setFilePreview(null)} fileBase={`/api/workspaces/${encodeURIComponent(workspace.id)}/projects/${encodeURIComponent(previewProject.id)}/files`} onSetReference={()=>tree.addContextFiles([{projectId:previewProject.id,path:filePreview.preview.path}])} referenceDisabled={tree.operationPending||!controller.ready||tree.running||tree.compacting||stopping||!tree.leaseId} referenced={tree.contextFiles.some(file=>file.projectId===previewProject.id&&file.path===filePreview.preview.path)} key={`${previewProject.id}:${filePreview.preview.path}`} projectName={previewProject.name} rootPath={previewProject.rootPath} preview={filePreview.preview} onClose={()=>setFilePreview(null)} onDownload={()=>workspaceApi.downloadFile(workspace.id,previewProject.id,filePreview.preview.path)} loadPdf={signal=>workspaceApi.readFileBlob(workspace.id,previewProject.id,filePreview.preview.path,signal)}/></div>}
       </div>:<p className="p-4 text-xs text-slate-500">工作区暂无项目。</p>}
     </div></FileInspectionScope></AuxiliaryDialog>}
-    {panel&&<AuxiliaryDialog title="会话检查" onClose={()=>setPanel(false)}><SessionInspection tree={tree.tree} selected={selected} onSelect={setSelected} onLocate={id=>{setPanel(false);requestAnimationFrame(()=>locateSessionEntry(id));}} settings={<>
+    {panel&&<AuxiliaryDialog title="会话检查" onClose={()=>setPanel(false)}><SessionInspection contextBase={base} tree={tree.tree} selected={selected} onSelect={setSelected} onLocate={id=>{setPanel(false);requestAnimationFrame(()=>locateSessionEntry(id));}} settings={<>
       <section><h3 className="mb-2 font-semibold">Session</h3><p>{current.purpose.trim()||'新会话'}</p><p className="mt-1 break-all text-xs text-slate-500">{initial.id} · {tree.connection==='open'?'打开':'关闭'}</p></section>
-      <SessionModelSettings modelApi={modelApi} leaseId={tree.leaseId} onApplied={async()=>{await tree.modelApplied();await onChanged();}}/>
-      <NativeContextSection eventRevision={tree.eventRevision} projectId={`workspace:${workspace.id}`} sessionId={initial.id} running={tree.running} onBusy={setCompacting} onRestore={async()=>{if(await perform('restore'))tree.retryOpen();}} contextApi={contextApi}/>
+      <SessionModelSettings blocked={tree.operationPending||tree.running||tree.compacting||stopping||tree.connection!=='open'} runOperation={tree.runOperation} modelApi={modelApi} leaseId={tree.leaseId} onApplied={async()=>{await tree.modelApplied();await onChanged();}}/>
+      <NativeContextSection blocked={tree.operationPending||tree.running||tree.compacting||stopping||!tree.ready} runOperation={tree.runOperation} eventRevision={tree.eventRevision} projectId={`workspace:${workspace.id}`} sessionId={initial.id} running={tree.running} onBusy={tree.setCompacting} onRestore={async()=>{if(await perform('restore'))tree.retryOpen();}} contextApi={contextApi}/>
     </>}/></AuxiliaryDialog>}
   </div>;
 }

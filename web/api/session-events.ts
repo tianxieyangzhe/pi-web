@@ -20,10 +20,17 @@ export function subscribeSession(base: string, options: { onReady: (lease: Sessi
   };
   const fail = (error: Error, version: number) => {
     if (disposed || version !== generation) return;
+    if (document.hidden) { pause(); return; }
     ++generation; release(); options.onDisconnect?.(); options.onError(error);
     reconnect = setTimeout(() => { void connect(); }, 2000);
   };
+  const pause = () => {
+    ++generation;
+    if (reconnect) { clearTimeout(reconnect); reconnect = undefined; }
+    release(); options.onDisconnect?.();
+  };
   const connect = async () => {
+    if (disposed || document.hidden) return;
     const version = ++generation;
     try {
       const opened: SessionLease = await mutation(base, "open");
@@ -37,22 +44,29 @@ export function subscribeSession(base: string, options: { onReady: (lease: Sessi
       });
       events.addEventListener("ping", message => {
         if (disposed || version !== generation) return;
-        try { const pong = JSON.parse((message as MessageEvent).data); void mutation(base, "pong", pong).catch(error => { if (!disposed && version === generation) requireConnectionRefresh(); fail(error, version); }); }
-        catch { requireConnectionRefresh(); fail(new Error("无效的会话心跳"), version); }
+        try { const pong = JSON.parse((message as MessageEvent).data); void mutation(base, "pong", pong).catch(error => { if (!disposed && version === generation && !document.hidden) requireConnectionRefresh(); fail(error, version); }); }
+        catch { if (!document.hidden) requireConnectionRefresh(); fail(new Error("无效的会话心跳"), version); }
       });
       events.onmessage = message => {
         if (disposed || version !== generation) return;
+        if (document.hidden) { pause(); return; }
         try { const event=JSON.parse(message.data);if(event.type==="session_closed"){requireConnectionRefresh();disposed=true;++generation;release();options.onDisconnect?.();options.onClosed?.();return;}options.onEvent(event); } catch { fail(new Error("无法解析会话事件，请重新同步"), version); }
       };
       events.onerror = () => {
         if (disposed || version !== generation) return;
-        requireConnectionRefresh();
+        if (!document.hidden) requireConnectionRefresh();
         fail(new Error("会话订阅已断开，请刷新页面"), version);
       };
     } catch (error) { fail(error instanceof Error ? error : new Error("无法订阅会话"), version); }
   };
+  const visibilityChanged = () => {
+    if (disposed) return;
+    if (document.hidden) pause();
+    else { if (reconnect) { clearTimeout(reconnect); reconnect = undefined; } void connect(); }
+  };
+  document.addEventListener('visibilitychange', visibilityChanged);
   void connect();
-  return () => { disposed = true; ++generation; if (reconnect) clearTimeout(reconnect); release(); };
+  return () => { disposed = true; document.removeEventListener('visibilitychange', visibilityChanged); ++generation; if (reconnect) clearTimeout(reconnect); release(); };
 }
 
 export class SessionMessageError extends Error {

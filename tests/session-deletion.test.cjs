@@ -60,10 +60,7 @@ test('workspace DELETE interrupts live requests, accepts unknown evidence and wa
   let interrupted=0;f.runtime.interrupt=async()=>{interrupted++;f.finish();};
   await f.service.deleteSession(w.id,s.id);assert.equal(interrupted,1);assert.equal(f.repository.session(w.id,s.id),null);
   const unknown=f.service.createSession(w.id,{},'unknown');await f.service.open(w.id,unknown.id);
-  f.runtime.requestEntry(f.handles.get(unknown.id),'workspace_request',{key:'unknown',hash:'x'});
-  f.runtime.requestEntries=()=>{throw Error('corrupt journal');};
   await f.service.deleteSession(w.id,unknown.id);assert.equal(f.repository.session(w.id,unknown.id),null);
-  f.runtime.requestEntries=h=>f.persisted.get(h.id)??[];
   const compact=f.service.createSession(w.id,{},'compact');await f.service.open(w.id,compact.id);
   let finishCompact,cancelled=0;f.runtime.compact=()=>new Promise(resolve=>{finishCompact=resolve;});
   f.runtime.cancelCompaction=()=>{cancelled++;};

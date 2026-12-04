@@ -1,37 +1,32 @@
 import { ErrorToast } from '../conversation/error-toast';
 import {Button} from '../../components/button';
 import {useEffect,useRef,useState} from 'react';
-import type {RecoveryView,SessionModelView,SessionThinkingLevel} from '../../../src/domain/session-tools';
+import type {SessionModelView,SessionThinkingLevel} from '../../../src/domain/session-tools';
 const thinkingLabels:Record<SessionThinkingLevel,string>={off:'关闭',minimal:'最低',low:'低',medium:'中',high:'高',xhigh:'更高',max:'最高'};
-export function SessionModelSettings({modelApi,leaseId,onApplied,onRecovered}:{modelApi:{load:()=>Promise<SessionModelView>;apply:(provider:string,modelId:string,thinkingLevel?:SessionThinkingLevel)=>Promise<SessionModelView>;inspectRecovery?:()=>Promise<RecoveryView[]>;acknowledgeRecovery?:(operationId:string)=>Promise<RecoveryView>};leaseId:string|null;onApplied:()=>Promise<void>;onRecovered?:()=>Promise<void>}){
+export function SessionModelSettings({modelApi,leaseId,onApplied,blocked,runOperation}:{blocked:boolean;runOperation:import('../conversation/use-session-tree').SessionOperationRunner;modelApi:{load:()=>Promise<SessionModelView>;apply:(provider:string,modelId:string,thinkingLevel?:SessionThinkingLevel)=>Promise<SessionModelView>};leaseId:string|null;onApplied:()=>Promise<void>}){
  const [view,setView]=useState<SessionModelView|null>(null),[choice,setChoice]=useState(''),[thinking,setThinking]=useState<SessionThinkingLevel|''>(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const [recovery,setRecovery]=useState<RecoveryView[]|null>(null),[confirming,setConfirming]=useState<string|null>(null);
  const generation=useRef(0);
  useEffect(()=>{
-  const version=++generation.current;setView(null);setChoice('');setThinking('');setError('');setBusy(false);setRecovery(null);setConfirming(null);
+  const version=++generation.current;setView(null);setChoice('');setThinking('');setError('');setBusy(false);
   void modelApi.load().then(value=>{if(version!==generation.current)return;setView(value);setChoice(value.current?.available?JSON.stringify([value.current.provider,value.current.modelId]):'');setThinking(value.thinkingLevel??'');}).catch(cause=>{if(version===generation.current)setError(cause instanceof Error?cause.message:'模型列表读取失败');});
   return()=>{generation.current++;};
  },[modelApi]);
+ useEffect(()=>{
+  if(blocked||view?.unavailableReason!=='SESSION_BUSY')return;
+  let disposed=false;const version=generation.current;
+  void modelApi.load().then(value=>{if(!disposed&&version===generation.current)setView(value);}).catch(cause=>{if(!disposed&&version===generation.current)setError(cause instanceof Error?cause.message:'模型列表读取失败');});
+  return()=>{disposed=true;};
+ },[blocked,view?.unavailableReason,modelApi]);
  async function apply(target:'model'|'thinking'){
-  if(busy||!view?.canSwitch||!leaseId)return;
+  if(blocked||busy||!view?.canSwitch||!leaseId)return;
   if(target==='model'&&!choice||target==='thinking'&&(!thinking||!view.current?.available))return;
   const version=generation.current;setBusy(true);setError('');
-  try{const [provider,modelId]=target==='model'?JSON.parse(choice):[view.current!.provider,view.current!.modelId];const updated=await modelApi.apply(provider,modelId,target==='thinking'?thinking||undefined:undefined);if(version!==generation.current)return;setView(updated);setChoice(updated.current?JSON.stringify([updated.current.provider,updated.current.modelId]):'');setThinking(updated.thinkingLevel??'');await onApplied();}
+  try{await runOperation(async()=>{const [provider,modelId]=target==='model'?JSON.parse(choice):[view.current!.provider,view.current!.modelId];const updated=await modelApi.apply(provider,modelId,target==='thinking'?thinking||undefined:undefined);if(version!==generation.current)return;setView(updated);setChoice(updated.current?JSON.stringify([updated.current.provider,updated.current.modelId]):'');setThinking(updated.thinkingLevel??'');await onApplied();});}
   catch(cause){if(version===generation.current)setError(cause instanceof Error?cause.message:'模型设置失败');}
   finally{if(version===generation.current)setBusy(false);}
  }
- async function recover(operationId?:string){
-  if(busy||!modelApi.inspectRecovery)return;
-  if(operationId&&(!modelApi.acknowledgeRecovery||confirming!==operationId||!recovery?.find(item=>item.operationId===operationId)?.allowedRecovery.acknowledgeUnknown))return;
-  const version=generation.current;setBusy(true);setError('');
-  try{
-   if(operationId){await modelApi.acknowledgeRecovery!(operationId);if(version!==generation.current)return;setConfirming(null);await onRecovered?.();if(version!==generation.current)return;const updated=await modelApi.load();if(version!==generation.current)return;setView(updated);}
-   const inspected=await modelApi.inspectRecovery();if(version!==generation.current)return;setRecovery(inspected);
-  }catch(cause){if(version===generation.current)setError(cause instanceof Error?cause.message:'未决操作核对失败');}
-  finally{if(version===generation.current)setBusy(false);}
- }
  const current=view?.current,model=view?.models.find(m=>m.provider===current?.provider&&m.modelId===current.modelId),levels=model?.thinkingLevels??[];
- const disabled=busy||!view?.canSwitch;
+ const disabled=blocked||busy||!view?.canSwitch;
  return <section className="space-y-2 border-t border-slate-100 pt-4 text-xs text-slate-600">
   <h3 className="text-sm font-semibold text-slate-700">会话模型</h3>
   <p className="break-all text-slate-500">当前：{current?`${current.provider} / ${current.modelId}`:'尚未选择'}</p>
@@ -49,15 +44,7 @@ export function SessionModelSettings({modelApi,leaseId,onApplied,onRecovered}:{m
   <Button aria-label="应用思考等级"  disabled={disabled||!thinking||!current?.available||!levels.includes(thinking)||!leaseId} onClick={()=>void apply('thinking')}>{busy?'正在应用…':'应用'}</Button>
   </div>
   <p className="text-slate-500">当前思考等级：{view?.thinkingLevel?`${thinkingLabels[view.thinkingLevel]} · ${view.thinkingLevel}`:'尚未设置'}{model?.reasoning===false?' · 所选模型不支持思考，仅支持关闭':''}</p>
-  {view?.unavailableReason&&<p className="text-amber-800">{view.unavailableReason==='SESSION_BUSY'?'会话运行中，暂不能切换模型或思考等级':view.unavailableReason==='REQUEST_UNKNOWN'?'存在未决操作，需先核对后才能切换模型；这不表示必须继续使用当前模型。':view.unavailableReason}</p>}
-  {view?.unavailableReason==='REQUEST_UNKNOWN'&&modelApi.inspectRecovery&&<div className="space-y-2">
-   <Button disabled={busy} onClick={()=>void recover()}>{busy?'正在核对…':'核对未决操作'}</Button>
-   {recovery?.map(item=><div key={item.operationId} className="space-y-2 border-l-2 border-amber-200 pl-3">
-    <p className="break-all">{item.operation} · {item.status==='unknown'?'结果待核对':item.status==='running'?'运行中':item.status==='failed'?'已失败':item.status==='acknowledged'?'已承认未知':'已完成'} · {item.operationId}</p>
-    {confirming===item.operationId?<><p className="text-amber-800">请先查看会话树中的错误和工具记录。确认表示接受此操作可能已经发生副作用；只解除此操作的限制，不判定成功或失败，不撤销工具操作，也不会重发旧消息。</p><div className="flex gap-2"><Button disabled={busy||!item.allowedRecovery.acknowledgeUnknown} onClick={()=>void recover(item.operationId)}>确认承认未知并解除限制</Button><Button disabled={busy} onClick={()=>setConfirming(null)}>取消</Button></div></>:<Button disabled={busy||!item.allowedRecovery.acknowledgeUnknown||!modelApi.acknowledgeRecovery} onClick={()=>setConfirming(item.operationId)}>承认结果未知…</Button>}
-   </div>)}
-   {recovery?.length===0&&<p>未发现可核对操作，请刷新模型设置；若仍受限，请检查原生历史或操作记录是否完整。</p>}
-  </div>}
+  {view?.unavailableReason&&<p className="text-amber-800">{view.unavailableReason==='SESSION_BUSY'?'会话运行中，暂不能切换模型或思考等级':view.unavailableReason}</p>}
   {view&&<p className="text-slate-500">配置来源：models {view.sources.models} · settings {view.sources.settings}</p>}
   {model&&<p className="text-slate-500">上下文容量 {model.contextWindow?.toLocaleString()??'未知'} · 最大输出 {model.maxTokens?.toLocaleString()??'未知'}</p>}
   <ErrorToast message={error} onDismiss={()=>setError('')}/>

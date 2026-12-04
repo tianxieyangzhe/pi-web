@@ -1,4 +1,11 @@
 import type {SessionState} from "./models";
+export type NativeContextContent = {
+  readAt: string;
+  activity: 'idle' | 'running' | 'compacting';
+  systemPrompt: string;
+  messages: unknown[];
+  tools: Array<{name:string;description:string;parameters:unknown}>;
+};
 export type NativeContextInspection = {
   sessionState: SessionState;
   runtimeReady: boolean;

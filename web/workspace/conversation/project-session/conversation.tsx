@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import type { SessionTree } from "../../../domain/models";
+import { Button } from "../../../components/button";
 import { Response } from "../ai-elements/response";
 import { isReferenceEntry, referenceTreeProjection } from "../reference-tree-projection";
 import { contentBlocks, temporaryMessage } from "../session-tree-projection";
@@ -13,12 +14,25 @@ export function Disclosure({ title, children, open = false, onOpenChange, eager 
   const [visited,setVisited]=useState(open);
   return <details open={onOpenChange ? open : open || undefined} onToggle={event=>{if(event.target===event.currentTarget){if(event.currentTarget.open)setVisited(true);onOpenChange?.(event.currentTarget.open);}}} className="min-w-0 text-[10px] leading-4 text-zinc-400"><summary className="w-fit cursor-pointer focus-visible:outline-2">{title}</summary><div className="grid min-w-0 gap-1 pt-1">{(eager||visited||open)&&children}</div></details>;
 }
+function UserInputPreview({children}:{children:ReactNode}) {
+  const content=useRef<HTMLDivElement>(null);
+  const [expanded,setExpanded]=useState(false),[overflow,setOverflow]=useState(false);
+  useEffect(()=>{
+    const node=content.current;if(!node)return;
+    const measure=()=>setOverflow(node.getBoundingClientRect().height>432);
+    measure();
+    if(typeof ResizeObserver==='undefined')return;
+    const observer=new ResizeObserver(measure);observer.observe(node);
+    return()=>observer.disconnect();
+  },[]);
+  return <div className="min-w-0"><div className={expanded?'':'max-h-[27rem] overflow-hidden'}><div ref={content}>{children}</div></div>{overflow&&<Button variant="ghost" onClick={()=>setExpanded(value=>!value)} aria-expanded={expanded}>{expanded?'收起':'展开'}</Button>}</div>;
+}
 function emptyAssistant(message:Record<string,unknown>) {
   return message.role==='assistant'&&message.errorMessage==null&&contentBlocks(message.content).every(block=>block.type==='text'&&typeof block.text==='string'&&!block.text.trim());
 }
 const MessageContent = memo(function MessageContent({ message, textOnly = false }: { message: Record<string, unknown>; textOnly?: boolean }) {
   if(emptyAssistant(message))return <Disclosure title="该回复节点没有正文"><Raw value={message}/></Disclosure>;
-  return <div className="grid min-w-0 gap-1 text-sm leading-6 text-zinc-800 [overflow-wrap:anywhere]">
+  const content = <div className="grid min-w-0 gap-1 text-sm leading-6 text-zinc-800 [overflow-wrap:anywhere]">
     {contentBlocks(message.content).filter(block => !textOnly || block.type === "text").map((block, index) => {
       if (block.type === "text") return <Response key={index} className="gap-2! leading-6" showImages={message.role === 'assistant'}>{block.text ?? ""}</Response>;
       if (block.type === "thinking") return <Disclosure key={index} title="Thinking">
@@ -36,6 +50,7 @@ const MessageContent = memo(function MessageContent({ message, textOnly = false 
     })}
     {message.errorMessage != null && <p className="m-0 text-sm text-red-700" role="alert">{String(message.errorMessage)}</p>}
   </div>;
+  return message.role==='user'?<UserInputPreview>{content}</UserInputPreview>:content;
 });
 // One observer for all historical messages; parsing Markdown waits until near the viewport.
 let messageObserver: IntersectionObserver | undefined;
@@ -175,7 +190,7 @@ export const Conversation = memo(function Conversation({ tree, temporary, steeri
       const collapsed = imageDiscussion && !user && !finalImageReplies.has(entry.id);
       rows.push({user:role==='user',answer:role==='assistant'&&contentBlocks(message?.content).some(block=>block.type==='text'&&block.text?.trim()),key:entry.id,content:collapsed ? <Disclosure title={tool ? "工具过程" : role === "assistant" ? "模型过程" : `过程 · ${role}`}><Raw value={entry} /></Disclosure> : content,...activity(message,entry.id),process:entry.type==='custom'||entry.type==='custom_message',entryId:entry.id,parentId:entry.parentId});
     }
-    if(pendingText)rows.push({key:'pending-input',calls:new Map(),returned:new Set(),failed:false,content:<article className="ml-auto grid w-3/4 min-w-0 gap-1 rounded-lg bg-sky-100 px-3 py-2 text-left"><span className="text-[11px] text-zinc-500">你 · 等待原生输入事件确认</span><div className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{pendingText}</div></article>});
+    if(pendingText)rows.push({key:'pending-input',calls:new Map(),returned:new Set(),failed:false,content:<article className="ml-auto grid w-3/4 min-w-0 gap-1 rounded-lg bg-sky-100 px-3 py-2 text-left"><span className="text-[11px] text-zinc-500">你 · 等待原生输入事件确认</span><UserInputPreview><div className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{pendingText}</div></UserInputPreview></article>});
     for(const item of visibleTemporary) {
       const originalMessage = temporaryMessage(item);
       const {message,body}=imageDiscussion?{message:originalMessage,body:null}:splitAssistantTools(originalMessage);
@@ -215,7 +230,7 @@ export const Conversation = memo(function Conversation({ tree, temporary, steeri
       return <div key={key} style={{contentVisibility:'auto',containIntrinsicSize:'auto 24px'}}><Disclosure eager title={title} open={expandedGroups.has(key)} onOpenChange={open=>setExpandedGroups(current=>{if(current.has(key)===open)return current;const next=new Set(current);if(open)next.add(key);else next.delete(key);return next;})}>{group.rows.map(row=><div className="min-w-0" key={row.key}>{row.content}</div>)}</Disclosure></div>;
     })}
     {!searchBefore&&modelSearch}
-    {steeringQueue.map((text,index)=><article key={index} className="ml-auto w-3/4 rounded-lg bg-sky-100 px-3 py-2"><span className="text-[11px] text-zinc-500">纠正 · 等待 Pi 消费</span><div className="whitespace-pre-wrap text-sm">{text}</div></article>)}
+    {steeringQueue.map((text,index)=><article key={index} className="ml-auto w-3/4 rounded-lg bg-sky-100 px-3 py-2"><span className="text-[11px] text-zinc-500">纠正 · 等待 Pi 消费</span><UserInputPreview><div className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{text}</div></UserInputPreview></article>)}
     {latestRetry&&<Disclosure title={retryTitle}>
       {(retryPayload?.finalError??retryPayload?.errorMessage)&&<Raw value={retryPayload?.finalError??retryPayload?.errorMessage}/>}
       <Raw value={currentRetryEvents}/>

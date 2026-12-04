@@ -40,6 +40,8 @@ export function applicationEventResponse(request: Request, resolve: (resource: s
                 if(lastSent.get(subscription.resource)!==encoded){lastSent.set(subscription.resource,encoded);send('snapshot', { resource: subscription.resource, data });}
               }
               catch (error) { lastSent.delete(subscription.resource);send('resource_error', { resource: subscription.resource, error: { code: error instanceof DomainError ? error.code : 'READ_FAILED', message: error instanceof DomainError ? error.message : '无法同步资源' } }); }
+              // Large histories must not monopolize the loop across resources or batches.
+              await new Promise<void>(resolve => setImmediate(resolve));
             }
           }
         } finally { reading = false; }

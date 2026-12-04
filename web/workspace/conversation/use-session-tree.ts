@@ -7,12 +7,14 @@ import type { SessionContextFilesView } from "../../../src/application/ports/ses
 
 import type { SessionRunMetrics } from '../../../src/domain/session-run-metrics';
 
+export type SessionOperationRunner = <T>(work: () => Promise<T>) => Promise<T>;
 export type TemporaryNode = { key: string; entryId: string | null; events: PiStreamEvent[] };
 const empty: SessionTree = { entries: [], activeLeafId: null };
 export function useSessionTree(base: string | null, read: () => Promise<SessionTree>, changed?: () => Promise<void>) {
   const [tree, setTree] = useState<SessionTree>(empty), [temporary, setTemporary] = useState<TemporaryNode[]>([]);
   const [ready, setReady] = useState(false), [running, setRunning] = useState(false), [error, setError] = useState("");
   const [connection,setConnection]=useState<'open'|'closed'>('closed'),[compacting,setCompacting]=useState(false),[eventRevision,setEventRevision]=useState(0),[closed,setClosed]=useState(false);
+  const [assistantRevision,setAssistantRevision]=useState(0);
   const [modelSearch,setModelSearch]=useState<import("../../../src/domain/models").ModelSearchEvent[]>([]);
   const [steeringQueue,setSteeringQueue]=useState<string[]>([]);
   const [runMetrics,setRunMetrics]=useState<SessionRunMetrics|null>(null);
@@ -25,6 +27,16 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
   const lease = useRef<SessionLease | null>(null), readRef = useRef(read), changedRef = useRef(changed);
   const refreshRef = useRef<() => Promise<void>>(async () => {}), currentBase = useRef(base);
   readRef.current = read; changedRef.current = changed; currentBase.current = base;
+  const operation = useRef<{base:string;token:symbol}|null>(null);
+  const [pendingOperation,setPendingOperation] = useState<typeof operation.current>(null);
+  const operationPending = pendingOperation !== null && pendingOperation.base === base;
+  const runOperation:SessionOperationRunner = useCallback(async <T>(work:()=>Promise<T>):Promise<T> => {
+    if(!base || currentBase.current!==base)throw new Error('请先选择会话');
+    if(operation.current?.base===base)throw new Error('会话操作正在提交，请稍后重试');
+    const request={base,token:Symbol()};operation.current=request;setPendingOperation(request);
+    try{return await work();}
+    finally{if(operation.current===request){operation.current=null;if(currentBase.current===base){setPendingOperation(null);setEventRevision(n=>n+1);}}}
+  },[base]);
   useEffect(()=>{setTree(empty);setTemporary([]);setClosed(false);setContextFiles({files:[],writeETag:''});setContextReady(false);},[base]);
   useEffect(() => {
     setContextReady(false);setModelSearch([]);
@@ -80,7 +92,7 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
       if(event.type==='queue_update'){const payload=event.payload as {steering?:string[]};setSteeringQueue(payload.steering??[]);return;}
       if(event.type==='steering_cleared'){setSteeringQueue([]);setError('运行已结束，未消费的纠正已清除；如仍需要，请重新发送。');return;}
       if(event.type==='thinking_level_changed'){setEventRevision(n=>n+1);return;}
-      if(event.type==='context_changed'){setCompacting(false);setEventRevision(n=>n+1);return;}
+      if(event.type==='context_changed'){setCompacting(false);setEventRevision(n=>n+1);setAssistantRevision(n=>n+1);return;}
       if(event.type==='compaction_start'){setCompacting(true);setEventRevision(n=>n+1);return;}
       if(event.type==='compaction_end'){setCompacting(false);setEventRevision(n=>n+1);return;}
       if (event.type === "error") { setError((event.payload as { message?: string }).message ?? "会话执行失败"); setRunning(false); setSteeringQueue([]); return; }
@@ -156,6 +168,8 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
     const selected=base,opened=lease.current;
     if(!selected||selected!==currentBase.current||!opened||!contextReady)throw new Error('请先连接并加载参考文件');
     if(contextMutation.current)throw new Error('参考文件正在保存，请稍后重试');
+    if(running||compacting)throw new Error('会话正在回答或压缩，暂不能修改参考文件');
+    return runOperation(async()=>{
     contextMutation.current=true;
     try{
       const result=await sessionContextFilesRequest(selected,method,{lease:opened.leaseId,etag:contextRef.current.writeETag,...(method==='POST'?{references:value as import('../../../src/domain/message-references').MessageReference[]}:{id:value as string})});
@@ -166,6 +180,7 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
       }
       throw error;
     }finally{contextMutation.current=false;}
+    });
   }
   const modelApplied = useCallback(async () => {
     if (!base || currentBase.current !== base || !lease.current) return;
@@ -173,5 +188,6 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
     lease.current = { ...lease.current, status: "ready", outcome: null };
     setReady(true);setError("");setEventRevision(n => n + 1);
   }, [base]);
-  return { modelSearch, modelApplied, tree, temporary, steeringQueue, runMetrics, contextFiles:contextFiles.files, addContextFiles:(items:import('../../../src/domain/message-references').MessageReference[])=>changeContextFiles('POST',items),removeContextFile:(id:string)=>changeContextFiles('DELETE',id),ready:ready&&contextReady,connection,compacting,eventRevision,close:()=>setClosed(true), leaseId: lease.current?.leaseId ?? null, running, setRunning, pendingText, error, setError, send, refresh: useCallback(() => refreshRef.current(), []), retryOpen: () => {setClosed(false);setRetry(n => n + 1);} };
+  const updateCompacting=useCallback((busy:boolean)=>{if(currentBase.current===base)setCompacting(busy);},[base]);
+  return { operationPending, runOperation, setCompacting:updateCompacting, assistantRevision, modelSearch, modelApplied, tree, temporary, steeringQueue, runMetrics, contextFiles:contextFiles.files, addContextFiles:(items:import('../../../src/domain/message-references').MessageReference[])=>changeContextFiles('POST',items),removeContextFile:(id:string)=>changeContextFiles('DELETE',id),ready:ready&&contextReady,connection,compacting,eventRevision,close:()=>setClosed(true), leaseId: lease.current?.leaseId ?? null, running, setRunning, pendingText, error, setError, send, refresh: useCallback(() => refreshRef.current(), []), retryOpen: () => {setClosed(false);setRetry(n => n + 1);} };
 }

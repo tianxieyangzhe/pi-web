@@ -1,5 +1,15 @@
 # 05｜需求：模型与 API 的完成条件
 
+RECENT-001｜预置项目会话：使用普通Project“日常”承载，目录为应用启动根下daily子目录。页面入口“最近会话”排首位且与工作区/项目同级，日常不在普通项目列表重复；不新增Session scope/表/SQL迁移。顶部按钮依次新建会话、新建项目/工作区会话；项目和工作区在同一弹窗分组选择并复用各自创建流程；每次刷新统一进入最近会话默认入口，不恢复之前选择或临时展开状态，不自动创建空会话。最近列表始终展开，样式与工作区一致，默认五条未归档会话，可展开更多。新会话默认“素白”助手且显式空提示词，不回退Pi默认或注入addendum；可换助手。复用现有项目会话全部能力及权限。新建最近会话点击即以空对象创建并进入，无弹窗或任何输入，准备/创建期间防重复点击；列表沿用最新输入预览。验收覆盖预置幂等/目录与链接拒绝/原库不改、默认空提示词及换助手、导航与直接/统一选择创建入口、归属及权限、cwd和恢复身份；状态：已实现，接口验收通过，浏览器验收待完成。接口验证见tests/recent-project-api.test.cjs（3项）、tests/unified-assistant-api.test.cjs（7项）、tests/session-context-content-api.test.cjs（4项）；覆盖准备/归属/默认绑定、空provider上下文、换助手/清空/恢复、既有助手及只读上下文回归。导航与创建入口已实现但未作浏览器验收；后续按用户要求改为直接创建、最近列表常开/默认五条及刷新复位，复用原API，无新增或运行接口测试；本次投影调整npm run typecheck及git diff --check通过，未做浏览器验收、生产构建或部署；未验证真实模型压缩。
+
+FILE-006：admin本地文件预览不受会话附件目录限制。验收：匿名401/访客403；可信管理员及admin预览/下载项目外文件、显式打开；无效路径/目录/缺失/敏感及链接绕过拒绝，普通链接/图片/Office/大文件复用；原Session边界保留，无写入/Pi。状态：实现及定向接口验证完成；tests/admin-file-api.test.cjs四项通过（admin/可信模式读下载打开、匿名401/访客403、路径与敏感链接、会话存储/Office/图片/大文件）；tests/session-file-api.test.cjs六项回归通过（两类会话归属/附件范围及原件下载），补齐该API测试的可信模式设置隔离，共10项通过。均使用临时文件、认证和宿主打开受控替身，不读写用户数据或调用Pi；npm run typecheck和git diff --check通过。页面保留用户点击的绝对定位用于后续下载/open，API响应不新增绝对路径。未进行浏览器验收、生产构建或部署。
+
+CONTEXT-VIEW-001：接入项目及Workspace当前上下文只读查看。验收：身份/归属隔离；无句柄409且不初始化/恢复；200 no-store，系统提示词/工具声明/完整消息原文与SDK当前状态一致、复制隔离；运行中可读且不调用模型/修改上下文/续租/锁输入；压缩/清空后消息与完整历史区分，Pi身份/历史不变；页面按04按需读取、刷新、折叠、复制、切换晚响应隔离。状态：代码接入完成；tests/session-context-content-api.test.cjs四项HTTP API测试通过，覆盖两范围未认证401/无权限与跨归属404、无句柄409且不恢复、no-store、真实SDK消息/工具/系统提示词逐项一致及复制隔离、运行/压缩可读、读取不写SQL或原生文件、压缩摘要/保留消息与清空后完整历史/Pi身份保留。使用临时SQLite及真实SDK会话，不调用模型；npm run typecheck与git diff --check通过。页面按需加载/复制/键盘/晚响应隔离已接入；后续按用户反馈改为10项分页目录、默认最后一页、仅选择后显示单条原文，刷新/切页清除选择，完整API及复制全部保留。本次纯投影调整通过TSX语法与差异检查，无API变化未新增或运行测试；未做浏览器验收；未构建、部署或改用户数据库/历史。
+
+INPUT-GUARD-001：修复日志退役后的输入保护。验收：页面按04立即限制发送准备/模型/清空/压缩和配置的冲突入口，回答中允许文字纠正，草稿可编辑且请求失败保留文字/附件，切换隔离晚响应；API按03准备阶段互斥、同键等待实际接受、准备及执行失败不返回假成功。保护只用前端当前请求和服务端进程内互斥，不读写操作日志，不迁移历史。状态：代码已修复；tests/session-input-guard-api.test.cjs新增6项application API场景，覆盖两范围准备互斥、同键等待/冲突、准备失败与执行失败回执及新键继续；连同tests/session-steer-api.test.cjs、tests/session-clear-context-api.test.cjs、tests/workspace-model-recovery.test.cjs、tests/project-journal-retirement-api.test.cjs共26项通过。类型检查与git diff --check通过。接口验证仅临时库和受控Runtime，无用户数据库/历史改写。随后生产构建通过，按用户授权直接更新213 /home/pi-web且不创建备份，Build ID vKoLtQMAFDEZlUmIiXqW8；PM2 pi-web online，登录页、auth/session及静态资源200，匿名tools 401；运行数据/配置目录保留，无迁移。部署包含操作日志整体退役及本次输入保护；未运行浏览器，页面业务交互仍待浏览器验收。
+
+OPERATION-JOURNAL-REMOVE-001（用户明确要求全仓库清理）：删除项目与Workspace操作证据日志实现及所有调用，移除派生未知状态和人工核对门禁；保留Pi原生历史、SQL、租约及互斥，不改历史数据。验收：损坏旧日志不影响操作；新动作无日志写入；恢复接口404；当前进程去重、归属及租约互斥正确；本轮边界仅内存。实现与定向API验证完成：13个API文件共53项通过，分别为tests/project-journal-retirement-api.test.cjs、tests/session-steer-api.test.cjs、tests/session-clear-context-api.test.cjs、tests/session-file-changes-api.test.cjs、tests/workspace-model-recovery.test.cjs、tests/workspace-session-api.test.cjs、tests/session-run-metrics-api.test.cjs、tests/model-request-failure-api.test.cjs、tests/guest-sessions-api.test.cjs、tests/guest-bash-api.test.cjs、tests/session-open-default-model-api.test.cjs、tests/session-preview-api.test.cjs及tests/application-events-api.test.cjs；覆盖上述验收条件、Pi身份及完整历史保留、访客隔离、删除等待、预览与SSE回归。类型检查及差异检查通过；src/web检索旧日志模块、读写适配器及调用无匹配。仅临时数据库与受控Runtime，不改用户库或历史；未构建、部署或浏览器验收。
+
 SDK-001：将Pi SDK从1.5.0升级到1.7.0，更新依赖与锁文件，保持既有模型/API/工具权限契约及历史身份。验收：安装版本核对、TypeScript边界检查、tests/pi-tool-options-api.test.cjs工具配置/权限及tests/session-clear-context-api.test.cjs两范围清空/重放/恢复、tests/model-settings-api.test.cjs模型配置接口验证；均使用受控模型或临时数据，不操作用户库/真实模型，不自动迁移或部署。状态：已升级，pi-coding-agent/pi-ai/pi-agent-core实际安装均为1.7.0；npm run typecheck通过，上述3个API测试文件共10项全部通过，覆盖工具启用与权限恢复、项目/工作区清空历史身份保留/幂等并发/unknown门禁、模型配置来源/许可/条件写/图片能力及Pi重新读取。未新增测试文件，无应用适配代码变更；未调用真实模型、未修改用户数据、未生产构建或部署。
 
 PERF-002：按用户最新要求恢复Next默认开发编译缓存/代数/并行度/页面保留策略，优先API增量编译速度。当前规则唯一见01 PERF-002；保留HMR、生产专属依赖追踪和开发服务端外置。用户已授权改完后重启本地开发服务并查看效果；不清缓存/数据库，不迁移或部署213。状态：配置恢复已核对并按授权重启，Ready 178ms，首次login/auth-session编译约3.2s/596ms，暖请求HTTP200约67ms/5ms。配置/语法/差异检查通过，无新增测试或生产构建；真实修改后的API增量编译与内存待观察，不以暖请求证明HMR性能。
@@ -14,7 +24,7 @@ OPS-007发布补充：用户授权打包更新213后，发现Next standalone追�
 
 OPT-016：Session设置在压缩右侧增加“清空上下文”，两范围共用。只清当前有效消息窗口，保留完整旧树/导出、身份、模型、助手与持续参考，不调用模型；idle有上下文可用，短会话不依赖压缩许可，忙碌/未决/只读拒绝。独立API及幂等、锁、unknown恢复见03/06，DTO见02，验收覆盖入参/lease/归属、短上下文、并发/重放、失败及保留历史/配置。状态：代码已接入；tests/session-clear-context-api.test.cjs四项HTTP API验证通过，覆盖两范围入参/归属/同源/租约、短会话、同键不重放、并发busy及失败unknown门禁、Pi完整历史/模型/原生身份保留和冷恢复。类型与差异检查通过；浏览器待验收，未构建/部署，无数据库迁移。
 
-OPT-015：页面实际断链后禁止继续操作，唯一刷新入口，重连不自行解锁；主动切换不误锁、Esc/已有弹窗不能绕过。验收见13 §8，04定义投影，API和模型事实不变，原后台任务和连接行为不变。状态：代码已接入，类型与差异检查通过；无API变化不新增或运行测试文件，浏览器待验收。
+OPT-015：页面实际断链后禁止继续操作，唯一刷新入口，重连不自行解锁；主动切换不误锁、Esc/已有弹窗不能绕过。验收见13 §8，04定义投影，API和模型事实不变，原后台任务和连接行为不变。状态：代码已接入，类型与差异检查通过；无API变化不新增或运行测试文件，浏览器待验收。 标签页进入后台时主动暂停共享及会话订阅，释放该页面lease并将会话连接标为不可操作；后台已受理任务继续执行。回到前台自动重新open/订阅并读取当前快照，完成原有ready校验后恢复会话操作，不重发输入；隐藏期间及已被替换连接的迟到错误不触发刷新门禁。前台有效连接的真实异常仍按本规则锁定。后台暂停/前台恢复代码已接入，两个变更客户端文件通过TypeScript语法检查，git diff --check通过；无HTTP契约或类型边界变化，未新增或运行测试，未执行浏览器后台一分钟/恢复同步/运行中切换验收，未构建或部署。
 
 OPT-013/014：会话检查三种前端筛选、默认选中“用户输入”，筛选栏固定在头部；“输入/输出”包含user和assistant并隐藏工具；对话首条/单次工具和custom过程折叠，混合assistant消息正文/错误在外、toolCall/thinking收入后续工具组；验收清单见13 §7，投影规则见04。无模型/API变化，完整原生树及导出不变；状态：代码已接入，浏览器待验收。无API变化不运行API及非API测试。
 
@@ -100,7 +110,7 @@ UI-050最终计时由RUN-001替代，等待期间仍复用本地计时器。
 
 ## RUN-002｜切换会话恢复本轮统计
 
-替代RUN-001的重开不补发限制：服务进程globalThis共享最新轮快照，切换/重订阅由SSE ready.runMetrics直接恢复耗时及已报告Token，事件服务实例重建不清除；新根请求替换、steer不重置、结束/关闭保留内存、删除清除。按用户要求取消统计持久化：Token从Pi原生usage及既有请求journal的entryIds范围派生，重启后通过messages.latestRunUsage恢复；耗时不持久化，重启后不可用。没有可信边界的旧记录返回null，不猜测轮次、不改写历史。Workspace仅在新请求的既有journal记录执行前后边界，不保存统计计数或新增文件/表。状态：代码已接入，tests/session-run-metrics-api.test.cjs六项API测试及tests/session-entry-link-api.test.cjs两项API测试共八项通过，验证两类冷读取、轮次/纠正输入归属、范围外调用排除、缺失证据不伪报、实时重订阅与最终统计、受控真实Pi三次模型调用和冷读取；类型及差异检查通过。仅临时库/文件及受控Runtime，无用户库/历史改写、迁移或真实供应商请求。补充修复验证：再次运行tests/session-run-metrics-api.test.cjs六项通过，新增ready直接返回运行耗时及Token、服务实例重建后ready恢复最终统计的断言；类型检查及差异检查通过。未执行浏览器或真实供应商验收。
+替代RUN-001的重开不补发限制：服务进程globalThis共享最新轮快照，切换/重订阅由SSE ready.runMetrics直接恢复耗时及已报告Token，事件服务实例重建不清除；新根请求替换、steer不重置、结束/关闭保留内存、删除清除。按用户要求取消统计持久化：Token从Pi原生usage及请求entryIds范围派生（两类边界仅进程内、重启后为null）；耗时不持久化，重启后不可用。没有可信边界的旧记录返回null，不猜测轮次、不改写历史。Workspace仅在新请求的既有journal记录执行前后边界，不保存统计计数或新增文件/表。状态：代码已接入，tests/session-run-metrics-api.test.cjs六项API测试及tests/session-entry-link-api.test.cjs两项API测试共八项通过，验证两类冷读取、轮次/纠正输入归属、范围外调用排除、缺失证据不伪报、实时重订阅与最终统计、受控真实Pi三次模型调用和冷读取；类型及差异检查通过。仅临时库/文件及受控Runtime，无用户库/历史改写、迁移或真实供应商请求。补充修复验证：再次运行tests/session-run-metrics-api.test.cjs六项通过，新增ready直接返回运行耗时及Token、服务实例重建后ready恢复最终统计的断言；类型检查及差异检查通过。未执行浏览器或真实供应商验收。
 
 ## RUN-001｜最近单轮Token与耗时
 
@@ -140,9 +150,9 @@ UI-050最终计时由RUN-001替代，等待期间仍复用本地计时器。
 
 SETTINGS-002（已实现，定向验证通过）：单击左侧独立项目名称或展开箭头仅切换会话列表展开状态，不改变当前选择、中间会话栏或设置页，不触发打开/关闭会话。齿轮按钮打开项目设置，单击会话条目才进入对应会话。左侧单击关闭辅助浮窗仍沿用04规则。不新增模型或API；此前名称点击打开设置的投影被本规则替代。tests/settings-layout-behavior.test.cjs和tests/session-auxiliary-dialog.test.cjs合计3项通过，覆盖名称连续点击只触发展开、箭头/齿轮/会话动作分离及浮窗关闭和设置回归；npm run typecheck、git diff --check通过。只用受控API及DOM，不启停用户服务或写用户数据库，真实浏览器待验。
 
-MODEL-FAIL-001（已修复，API定向验证通过；浏览器待验）：已确认终结并持久化的模型请求失败或明确调用前模型校验拒绝，不应伪装为未决操作，保留同一会话与lease供显式切型号；错误、原生历史及failed journal保留，不重发失败键。未证明终结、持久化/回执失败仍unknown。历史prepared只通过现有recover显式承认未知，模型设置提供核对入口与再次确认，不自动改历史或解除门禁。验收：消息/模型/恢复application接口用临时库与受控Pi覆盖供应商拒绝→failed/idle→原lease切换、旧键不重发、调用前模型拒绝、真实未知继续阻塞和历史recover许可/确认。不新增SQL或迁移。实际验证：tests/model-request-failure-api.test.cjs共4项通过（临时SQLite/真实Pi SDK受控流，含供应商404、调用前模型拒绝与restore失败、缺失回执、历史显式ack及原lease切型号）；tests/project-operation-recovery.test.cjs仅运行image rejection/message retries两项API回归，均通过。类型和差异检查通过。用户报告会话的供应商404与prepared记录已只读核对，原生文件复核未变；未调用真实供应商、未修改用户数据库/journal、未构建或重启服务，不宣称浏览器流程已验收。
+MODEL-FAIL-001：失败保留原错误和原生历史，不自动重发。独立项目已按OPERATION-JOURNAL-REMOVE-001移除持久操作证据及未知门禁，模型许可仅按实际连接与运行互斥判断。历史日志验收规则退役。
 
-IMG-FAIL-001（已实现，消息application接口定向验证通过；真实供应商拒图待验）：图片能力拒绝为已知失败，已确认终结的请求不进入unknown或导致连接不可用；保留具体提示和原生历史，不自动重试，不隐去真实未决操作。验收：独立项目消息API记录failed且新键可继续、旧键返回原错误；其他异常仍unknown，Workspace沿用已知失败收尾。无SQL迁移，不自动解除旧unknown。实际验证：tests/project-operation-recovery.test.cjs共9项通过，新增内存SQLite及受控Runtime的message接口验证，覆盖图片拒绝→observed/failed、idle、同键不重发、新键可继续及其他错误保持unknown/unavailable；git diff --check通过。未新增或运行非API测试，未运行全量测试、生产构建或真实模型，未操作用户数据库或历史。
+IMG-FAIL-001：图片能力拒绝显示具体提示，保留原生历史，不忽略图片或自动重试。独立项目不记录failed/unknown操作状态；Workspace收尾见06。
 
 OPS-007（已实现，自动清理、真实生产构建与已有包替换通过；失败恢复分支待验）：修复重复发布仍保留旧包的问题。验收：npm run release 使用独立 .next-release 构建，构建及暂存打包全部成功后才更新默认 release；每次取得锁后先校验并清空旧 .next-release（含缓存），拒绝符号链接、非目录及含运行数据/配置的构建目录。原纯发布包只在切换时临时保留，新包成功后自动删除，失败恢复原包；清理失败报告残留路径，不扫描删除其他历史备份。开发目录 .next 不参与发布或清理。已有自定义目标、包含运行数据/配置的默认目录、符号链接及并发发布须拒绝；成功明确输出路径和 Build ID，包内保留生成时间。无模型/API/SQL/Pi 变化，不启停用户服务、不迁移历史库。底层直接打包仍不编译、不覆盖。实际检查：node --check scripts/release.cjs、node --check scripts/package-release.cjs、git diff --check 通过。用户明确要求删除旧产物并重新生成后，确认无Next运行进程及发布目录无运行数据/配置，删除.next、.next-validation、release，执行npm run release -- --without-node-modules成功（含Next TypeScript检查）。新包Build ID为vpKOE8Wh70YBZmQBqPusq；生产目录、发布目录、release.json三者一致，59个入口/静态资源/锁文件/SQL文件逐一SHA-256一致，无node_modules或用户数据/配置，发布锁已释放。Next自动增加tsconfig.json的.next-release类型目录并更新next-env.d.ts引用。无API契约变化，未新增或运行测试，未启动产物服务、未启停用户服务或改写数据库；首次从空发布目录生成。随后按用户要求加入自动清理并再次执行同一release命令：日志确认自动删除旧.next-release及替换后临时旧包，新Build ID为Mz3RUQ_UlKhpHbopZ0XWS，与前次不同；三处Build ID一致，59文件SHA-256一致，无临时发布目录、旧包或锁残留。Next TypeScript、脚本语法及git diff --check通过；未新增或运行测试，未启停用户服务或修改数据库。失败恢复及清理失败分支未做运行验收。
 
@@ -168,9 +178,13 @@ SETTINGS-001创建后投影调整（已实现，定向验证通过）：新建Pr
 
 SETTINGS-001（已实现，定向验收通过）：项目新建/设置与工作区新建/设置采用相同主画布布局、目录选择、保存/取消/关闭和等待/失败反馈。Project复用03现有CRUD契约，Workspace复用06配置API；不增加模型、字段或接口，不调用Pi，不迁移SQL。定向验收覆盖POST不含status、PATCH仅变化字段及If-Match、保存等待/失败保留、取消无写入、晚响应不跳回，以及工作区同类反馈。实际运行tests/settings-layout-behavior.test.cjs、tests/workspace-settings-api.test.cjs、tests/catalog-contract.test.cjs、tests/session-auxiliary-dialog.test.cjs，四文件7项通过；补充未修改不提交后再次运行settings-layout-behavior单文件通过。npm run typecheck、git diff --check通过。只用JSDOM、受控API和临时库，未启动服务、调用模型或写用户数据；未做真实浏览器视觉验收。
 
+SCONN-002请求生命周期修复：工具与助手初始读取避免StrictMode立即取消；助手只随会话打开/context_changed读取，普通节点不触发重读；共享SSE旧订阅替换期间不误触发断链，服务端资源读取让出事件循环，真实断流仍按OPT-015处理；GET tools跨模块领域错误保留原状态码。状态：代码接入；tests/tools-catalog-errors-api.test.cjs（工具接口跨模块401/403/503及真实组装失败）、tests/application-events-api.test.cjs（9项，共享SSE隔离/完整快照/串行合并/逐资源让出与取消清理）、tests/session-preview-api.test.cjs（两范围列表预览）合计12项API测试通过，npm run typecheck及git diff --check通过。本地无Cookie GET /api/tools实测由错误503恢复为401（约15ms）；不代表已登录浏览器请求验收。Safari主动取消及真实断流待复验，未构建或部署。无SQL或历史迁移。
+
+SLIST-001性能修复：未变化历史按01文件指纹复用派生预览；验收列表重复读取不重解析、追加/替换/损坏/删除及身份变更立即失效，两类会话返回原DTO。状态：tests/session-preview-api.test.cjs两项application列表接口测试通过，覆盖项目/Workspace重复读取、追加、同大小原子替换、损坏/修复/删除、精确身份及原文不改写；差异检查通过。SCONN-001客户端在列表确认项目及目标会话前不组装订阅路径，避免新项目ID与旧会话ID组合。真实浏览器速度及断流复验待执行，未构建或部署。
+
 SLIST-001（已实现，定向验收通过）：用户消息（原生/待确认/实时）右对齐，正文保持正常左对齐；两类左侧会话显示最新原生用户输入预览，单行省略；当前时间与空历史规则按SLIST-002，读取失败明确标记。派生值来自所属Pi树，不写SQL或替代摘要；测试覆盖整树追加顺序、消息时间、无消息和读取失败。实际验证：tests/session-list-preview.test.cjs（2项，纯派生、两类DTO、purpose/ETag保持）、tests/pi-session-fork-export.test.cjs（5项，扩充真实临时原生历史预览及身份读取失败）、tests/session-tree-presentation.test.cjs（2项，新增原生/待确认/实时用户右对齐）、tests/project-session-model-contract.test.cjs（4项）、tests/session-auxiliary-dialog.test.cjs（1项），五文件14项通过；npm run typecheck、git diff --check通过。无真实模型请求、用户库写入或服务启停。
 
-PSES-019（已实现，定向验收通过）：两类Session设置提供模型对应的Pi思考等级，允许仅改等级；PUT model可选thinkingLevel、严格支持校验、耐久幂等与互斥、同一原生身份持久化，不改默认配置/SQL。验收覆盖只读DTO、支持等级、相同值去重、冷恢复、同键异等级、忙碌/unknown和页面显式应用。实际验证tests/pi-session-fork-export.test.cjs（5项，新增实际Pi思考等级持久化/恢复/不支持值拒绝）、tests/project-operation-recovery.test.cjs（5项，新增项目等级幂等与门禁）、tests/workspace-model-recovery.test.cjs（5项，新增HTTP等级透传与冲突）、tests/session-model-settings.test.cjs（1项，扩充同排控件/等级草稿与显式应用）、tests/session-auxiliary-dialog.test.cjs（1项）；五文件17项通过。npm run typecheck、git diff --check通过；仅临时文件和受控Runtime，无真实模型请求、用户数据库/配置写入或服务启停。
+PSES-019（已实现，定向验收通过）：两类Session设置提供模型对应的Pi思考等级，允许仅改等级；PUT model可选thinkingLevel、严格支持校验、请求幂等与互斥（项目去重仅进程内）、同一原生身份持久化，不改默认配置/SQL。验收覆盖只读DTO、支持等级、相同值去重、冷恢复、同键异等级、忙碌/unknown和页面显式应用。实际验证tests/pi-session-fork-export.test.cjs（5项，新增实际Pi思考等级持久化/恢复/不支持值拒绝）、tests/project-operation-recovery.test.cjs（5项，新增项目等级幂等与门禁）、tests/workspace-model-recovery.test.cjs（5项，新增HTTP等级透传与冲突）、tests/session-model-settings.test.cjs（1项，扩充同排控件/等级草稿与显式应用）、tests/session-auxiliary-dialog.test.cjs（1项）；五文件17项通过。npm run typecheck、git diff --check通过；仅临时文件和受控Runtime，无真实模型请求、用户数据库/配置写入或服务启停。
 
 MCFG-003（代码已接入，定向API验证通过；浏览器待验收）：新会话首次初始化且Pi当前分支无model_change时使用当前默认；已有会话打开、刷新、重连、冷恢复及派生沿用分支最后保存模型和思考等级。默认配置变化不覆盖已有模型，无需保存旧默认或来源标记。验收覆盖两类会话的首次初始化、默认变更后的冷／热打开、重复打开不追加、思考等级保持、原生身份和历史保真；已有模型可用时默认不可用不影响打开。仅临时库与受控Runtime验证，不迁移用户数据。
 
@@ -211,7 +225,7 @@ Session 独占 Pi 原生树，Project、Agent、模型配置、消息、工具�
 | PSES-028 | 已实现；定向验证通过，真实模型待验 | 独立项目Pi原生工具 | 独立项目会话使用read/bash/edit/write，不注册project_*或Bot协作工具；cwd为所属项目，角色不限制工具；原生bash可执行已有Python，原生文件工具可读取会话附件；内部read轮次仅启用read，完成/失败/中止恢复；搜索开关可组合；精确恢复与历史project_*原文保留，API参考/预览检查不变，无SQL或历史迁移。工具服从宿主权限，不宣称cwd为沙箱。 |
 | PSES-027 | 已实现；定向验证通过，真实浏览器待验 | 拖入文件 | 共享Composer接受本机单个/多个文件与图片拖入，保留原名和字节，沿用现有上传references契约、数量/字节限制、内联块和失败保留；目录/读取失败/超限整批拒绝，不改变草稿和已有附件；运行/提交/阻塞时拒绝拖入；只拦截文件并防止浏览器打开，不拦截普通文本，不自动发送；服务器项目参考仍不复制。验证：tests/message-references-composer.test.cjs、tests/prompt-input-submit.test.cjs、tests/prompt-input-ime.test.cjs共20项通过，npm run typecheck通过；受控事件验证混合文件字节、失败保留、仅附件、files回退、目录/读取错误/单个与合计超限/混合数量限制、忙碌禁用和文本拖放；未启动服务或调用真实模型。 |
 | PSES-026 | 已完成 | 附件提交连接恢复 | 消息接受前租约失效/句柄缺失明确报RUNTIME_NOT_OPEN，不准备message journal、不写附件/Pi；客户端按错误码重建连接，保留输入和文件，不自动重发；普通校验不重连，旧请求迟到错误不破坏新连接或其他会话。验收：tests/session-message-reconnect.test.cjs、tests/session-subscription-client.test.cjs、tests/session-event-state.test.cjs、tests/project-operation-recovery.test.cjs、tests/message-upload-api.test.cjs、tests/message-references-composer.test.cjs，共24项通过；npm run typecheck通过。模拟网络/Runtime及临时journal，无真实浏览器、服务重启或真实模型验证。 |
-| PSES-025 | 已实现；定向验证通过，真实模型与浏览器待验 | 非图片附件工具读取 | 上传/粘贴的Word、Excel、PPT、MD、TXT等非图片文件统一存于应用按Pi会话隔离目录；不按2MB分流，不将正文/base64直接送模型；模型按位置通过工具读取，常见OpenXML/OpenDocument提供文本副本，旧格式/加密/损坏/超限提取明确报告；图片仍image输入。跨轮与恢复不丢文件，应用存储原件不变、去重不覆盖、存储校验拒绝跨会话与符号链接；独立项目原生工具权限按PSES-028，不将存储校验宣称为工具沙箱；不新增SQL或改写历史。 |
+| PSES-025 | 已实现；定向验证通过，真实模型与浏览器待验 | 非图片附件工具读取 | 上传/粘贴接受任意文件类型（含pcap/pcapng），不以扩展名、MIME、UTF-8或文档签名限制；是否可处理交给模型及可用工具，不承诺解析成功。非图片文件统一存于应用按Pi会话隔离目录；不按2MB分流，不将正文/base64直接送模型；模型按位置通过工具读取，常见OpenXML/OpenDocument提供文本副本，旧格式/加密/损坏/超限提取明确报告；图片仍image输入。跨轮与恢复不丢文件，应用存储原件不变、去重不覆盖、存储校验拒绝跨会话与符号链接；独立项目原生工具权限按PSES-028，不将存储校验宣称为工具沙箱；不新增SQL或改写历史。 |
 | PSES-024 | 已实现；定向验证通过，真实模型与浏览器待验 | 项目参考按需读取 | 上传/粘贴图片发送内容快照，非图片按PSES-025落盘；项目参考仅发送服务端校验的位置，不预读正文、不占快照字节额度，仍与上传共用10项数量；项目归属、路径/敏感文件/符号链接/普通文件校验不放松；模型通过已有read/bash读取执行时最新内容，不因选择而获得新权限。定位和工具历史归原Pi，不新增SQL或附件存储；服务器已有项目文件一律引用原位置，不复制原件；旧工作目录文件入口按BOT-REMOVE-001整体删除；旧快照不改写。 |
 | PSES-023 | 已实现；定向验证通过，真实供应商待验 | 参考文件容量 | 上传/粘贴快照单个<50,000,000字节、合计≤50,000,000字节；前后端共享额度，项目引用按PSES-024改为位置不计字节，消息JSON容纳base64与正文元数据；超限413且不调用Pi，预览额度不变；大于旧2MiB/8MiB的有效材料可通过，精确边界和混合来源合计纳入验证。OpenAI依据及实际上下文限制见03 §5。 |
 | PSES-022 | 已实现；定向验证通过，真实模型待验 | 附件跨轮追问 | 同一 Session 活动分支内的图片、上传文件和长文本快照，以及PSES-024项目位置，在第二轮未附材料时仍进入模型请求；精确恢复后继续可用，不混入其他分支；压缩由 Pi 原生处理，不额外过滤附件，不保证压缩后原图细节；不新增 SQL、摘要或附件存储。 |
@@ -230,9 +244,13 @@ PSES-010 候选块光标修正：`tests/inline-composer-editor.test.cjs` 九项�
 
 PSES-028 验证记录：tests/project-native-tools.test.cjs以实际Pi SDK和受控流验证独立项目原生read/bash/edit/write、临时Python脚本执行及cwd、附件绝对路径读取、无角色/能力全关不限制工具、内部read轮次仅read且不可调用bash/edit/write、成功/异常/中止后恢复、精确冷恢复及历史project_read调用和原文前缀不变。tests/tool-search.test.cjs额外验证只读轮次与web_fetch组合及失败恢复；tests/session-files-pi.test.cjs改为原生read读取并恢复附件；旧包装及其测试已由BOT-REMOVE-001整体删除。结合tests/project-session-optional-role.test.cjs、tests/session-file-storage.test.cjs、tests/session-execution-optional-role.test.cjs、tests/project-session-lifecycle.test.cjs、tests/workspace-runtime.test.cjs、tests/pi-native-snapshot.test.cjs、tests/pi-auto-compaction.test.cjs，共10文件28项通过；npm run typecheck及git diff --check通过。早期独立项目project_*路径及逐轮包装验收由本项取代，不改旧历史。仅临时文件/内存数据库与受控SDK，无真实模型、用户服务启停、数据库迁移或用户历史改写；未安装Office库或新增下载API。
 
+PSES-025 任意类型上传验证：tests/message-upload-api.test.cjs 共4项通过，覆盖Project/Workspace消息接口接受pcap/pcapng、未知二进制、可执行文件、扩展名与内容不匹配文件及无扩展名文件，保留原始字节；非法编码、路径文件名及请求超限仍拒绝。测试隔离本机认证设置，使用受控接收服务，不调用真实模型、不写用户数据。此次未运行非API测试、生产构建或浏览器验收。旧记录中的Office格式拒绝与未知二进制拒绝已由本次契约取代。
+
 PSES-025 验证记录：`tests/session-file-storage.test.cjs` 验证小于/超过2MiB的非图片都保留内部file材料、图片仍为image、Office/OLE/PDF格式校验、原件字节与0400权限、会话隔离/同名去重/重开及损坏拒绝、DOCX/XLSX/PPTX/ODT文本副本、损坏与ZIP展开超限明确报告、Pi参考消息不含正文/base64、符号链接/跨会话拒绝；当前工具策略与原生执行验证见PSES-028及BOT-REMOVE-001。`tests/session-files-pi.test.cjs` 使用实际Pi会话和受控流，验证首请求只有位置，原生read后才获得正文，重建会话后的第二轮仍可读取附件。结合`tests/message-references.test.cjs`、`tests/message-upload-api.test.cjs`、`tests/message-reference-scope.test.cjs`、`tests/project-reference-locations.test.cjs`、`tests/pi-reference-integration.test.cjs`、`tests/project-session-optional-role.test.cjs`共8文件29项通过；npm run typecheck及git diff --check通过。新增小型ZIP依赖fflate；不调用网络模型、不启动或停止用户服务、不写用户库和原生历史，测试只用临时目录/内存库。PDF及旧DOC/XLS/PPT仅保存原件，额外解析器是否可用由部署环境决定，不宣称已完成这些格式的文本提取。此前上传文本直接进入上下文的验收由本条替代。
 
 PSES-024 验证记录：`tests/project-reference-locations.test.cjs` 用临时内存库验证Workspace消息API同时保留上传快照和项目位置、跨工作区/敏感路径拒绝；实际Pi会话+受控模型流先只接收位置，再调用原生read，模型下一次请求才收到选择后修改的最新文件内容。`tests/message-references.test.cjs` 验证独立项目应用端口传递位置、普通/超过50MB项目文件均不读字节、越界符号链接/敏感目录/目录/缺失文件拒绝、禁止客户端注入absolutePath、数量与重复校验、项目位置不占快照额度；结合`tests/message-references-composer.test.cjs`、`tests/message-upload-api.test.cjs`共4文件23项通过，npm run typecheck及git diff --check通过。未调用真实模型、启停用户服务、写用户数据库或改写原生历史，无迁移。额外运行既有tests/workspace-session-api.test.cjs时，旧memory端点预期200但当前退役接口404，造成1项失败；该文件的其他3项通过，此既有测试未按退役契约更新，不作为本项通过证据。
+
+PSES-023 请求截断修复：移除空Next Proxy，避免其默认10MB缓冲截断附件base64请求后被误报INVALID_JSON。API授权、同源校验及既有请求额度不变，不改SQL或Pi身份。tests/message-upload-api.test.cjs共4项通过，覆盖Project/Workspace超过10MB的附件JSON接受、任意类型与字节保留、非法材料及请求超限拒绝；使用受控服务，无用户数据写入或真实模型调用。git diff --check通过。该API测试直接调用Route/protocol，不覆盖Next网络链路；移除Proxy后的实际上传待重试确认，未启停服务、构建或进行浏览器验收。
 
 PSES-023 验证记录：新增共享 message-reference-limits，统一浏览器、服务端解析、Project/Workspace参考读取及消息HTTP上限。`tests/clipboard-input.test.cjs` 验证单个49,999,999字节通过/50,000,000拒绝、合计50,000,000通过/+1拒绝；`tests/message-references.test.cjs` 验证超过旧单个/合计限制的有效内容、50MB精确总量、当时上传与项目引用快照混合超限（项目引用现由PSES-024改为位置）、单文件50MB拒绝及临时项目文件读取门禁；`tests/message-upload-api.test.cjs` 验证Project/Workspace对超过旧12MiB请求返回202、非法材料400、Content-Length及无该头流读取超限413，base64/正文/元数据预算充足；结合`tests/message-references-composer.test.cjs`共4文件25项通过，类型检查和git diff --check通过。只用临时目录与受控API，无真实模型、用户服务和数据库操作。资料核对为OpenAI当前图片/文件输入文档；统一50MB为应用选择，不宣称模型必定接收同样大小文本或已支持PDF。
 
@@ -409,14 +427,14 @@ CAT-001（代码已实现；定向验证见§16）：既有Project/Agent管理�
 | GAP-001 | tests/project-session-model-contract.test.cjs；tests/project-session-optional-role.test.cjs | 新空库目标列/FK/唯一身份、Agent双空、结束不可逆、创建键冲突；旧库只读及SCHEMA_INCOMPATIBLE；不自动迁移/改Pi |
 | GAP-002 | tests/catalog-contract.test.cjs；tests/project-session-lifecycle.test.cjs；tests/session-deletion.test.cjs | DTO无退役字段/路径、逐项许可及重新校验、条件写/生命周期/Agent版本采用、文件与SQL两阶段失败、型号恢复lease；取消不中断错误父任务 |
 | GAP-003 | tests/project-files-api.test.cjs；tests/file-link-preview.test.cjs | 目录排序/截断、敏感/越界/符号链接、UTF-8/大小/变化、非Git与Git失败不阻断目录、只读且不调用Pi |
-| GAP-004 | tests/project-operation-recovery.test.cjs | 同键同载荷/异载荷、重启prepared/observed/completed、fsync前后故障、损坏链、同型号不同操作、候选与SQL单边提交、承认unknown不重放、取消控制通道与父锁、删除后410 |
+| GAP-004 | tests/project-journal-retirement-api.test.cjs | 旧操作日志退役；进程内去重、SQL创建摘要、租约互斥、404恢复入口 |
 | GAP-005 | tests/pi-session-fork-export.test.cjs | 源manager身份/叶子/字节不变；全部已知节点含label/compaction、旁支引用拒绝、纯配置恢复；HTML/JSONL树与分支/空树、未知原文、惰性编码、下载中断及临时文件清理 |
 
 本轮实际代码与定向检查记录见 §16；未执行生产构建、真实模型请求、用户数据库迁移或用户服务启停。
 
 ## 16. 本轮代码与实际定向验证
 
-GAP-001～005 已落到通用/独立项目模型与 API：目标 Schema 移除应用记忆和持久运行状态，Session 生命周期由 ended_at 表达；Project 条件写在 SQL 事务内再次核验 ETag 与历史引用，Agent 正文以不可变 Markdown 版本保存；Pi 配置按文件独立选择整份来源，在空闲操作边界刷新容量与精确型号；跨原生文件/SQL 的操作用耐久 journal、稳定幂等身份和显式 unknown 恢复；隔离派生与静态导出保留原始内容和源树身份。页面提供互斥的文件/会话检查模态，只使用既有 API 与许可。
+GAP-001～005 已落到通用/独立项目模型与 API：目标 Schema 移除应用记忆和持久运行状态，Session 生命周期由 ended_at 表达；Project 条件写在 SQL 事务内再次核验 ETag 与历史引用，Agent 正文以不可变 Markdown 版本保存；Pi 配置按文件独立选择整份来源，在空闲操作边界刷新容量与精确型号；跨原生文件/SQL 的项目操作只保留稳定创建身份及进程内请求保护，不持久记录操作证据；隔离派生与静态导出保留原始内容和源树身份。页面提供互斥的文件/会话检查模态，只使用既有 API 与许可。
 
 按目标分别运行，重复执行不重复计数：21 个定向测试文件、61 项通过；类型检查 npm run typecheck 通过。没有运行全量测试。
 

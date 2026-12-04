@@ -13,8 +13,7 @@ test('target schema permits a role-less session but rejects invalid selected rol
 });
 
 test('project creation without an agent does not invoke role lookup',()=>{
- const {createProjectOperationStore}=require('../src/infrastructure/projects/operation-journal.server.ts');
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'optional-role-create-'));let received,session;
- const service=createProjectSessionService({projects:{get:()=>({id:'p',status:'active'})},sessions:{get:()=>session??null,create:input=>(received=input,session={...input,id:input.stableId,state:'not_started',nativeRef:null,endedAt:null})},operations:createProjectOperationStore(root),role:()=>{throw Error('unexpected role lookup');}});
+ const service=createProjectSessionService({projects:{get:()=>({id:'p',status:'active'})},sessions:{get:()=>session??null,create:input=>(received=input,session={...input,id:input.stableId,state:'not_started',nativeRef:null,endedAt:null})},role:()=>{throw Error('unexpected role lookup');}});
  try{assert.equal(service.create('p',{},'create').id,session.id);assert.equal(received.agentId,null);assert.equal(received.agentSnapshot,null);}finally{fs.rmSync(root,{recursive:true,force:true});}
 });

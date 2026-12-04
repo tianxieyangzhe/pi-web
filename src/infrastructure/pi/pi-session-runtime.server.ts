@@ -2,7 +2,6 @@ import { xmlText } from "@/domain/assistant-document";
 import { createToolSearchScope, toolSearchNames } from "./tool-search-scope";
 import { toolSearchConfiguration, type ToolSearchDependencies } from "./tool-search-client";
 import { createServerWebSearchScope, assertServerWebSearch } from "./server-web-search";
-import { appendWorkspaceRequest, readWorkspaceRequests, type WorkspaceRequestIdentity } from '@/infrastructure/workspaces/request-journal.server';
 import { createPersistentAgentSession } from "./create-session.server";
 import { subscribeNativeSession } from "./native-session-events.server";
 import {requestScopeInstructions} from "@/domain/execution-operation";
@@ -43,7 +42,7 @@ import { DomainError } from "@/domain/errors";
 import {sessionPreview,type SessionPreview} from "@/domain/session-preview";
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai';
 import { sessionThinkingLevels, type SessionThinkingLevel, type SessionModelSelection } from '@/domain/session-tools';
-import { emptyInspection, type NativeContextInspection } from "@/domain/native-context";
+import { emptyInspection, type NativeContextContent, type NativeContextInspection } from "@/domain/native-context";
 import {projectTranscriptEntries} from "./transcript-projection";
 import { registerDocumentTools } from './document-tools.server';
 import { registerGuestBash } from './guest-bash.server';
@@ -161,11 +160,14 @@ export function extractPublicSummary(value: string): { summary?: string; text: s
   };
 }
 
+function hasEmptyPrompt(input:SessionRuntimeInput){const agent=input.session.agentSnapshot;return isRoleSnapshot(agent)&&agent.definition.systemPromptMode==='empty';}
+
 function loaderFor(input: SessionRuntimeInput, referenceScope: ReturnType<typeof createMessageReferenceScope>, searchScope: ReturnType<typeof createServerWebSearchScope>, toolSearchScope: ReturnType<typeof createToolSearchScope>, configureTools: (pi: ExtensionAPI) => void): DefaultResourceLoader {
   const loader = new DefaultResourceLoader({noExtensions:true,extensionFactories:[referenceScope.extension,searchScope.extension,toolSearchScope.extension,configureTools],noSkills:true,noContextFiles:true,noPromptTemplates:true,cwd:input.workingDirectory,agentDir:getAgentDir(),additionalSkillPaths:[],systemPromptOverride:()=>undefined,appendSystemPrompt:[]});
   // Explicit selection is authoritative; do not discover project/global SYSTEM.md.
   loader.getSystemPrompt=()=>{const agent=input.session.agentSnapshot;return isRoleSnapshot(agent)?agent.definition.systemPrompt||undefined:undefined;};
   loader.getAppendSystemPrompt=()=>{
+    if(hasEmptyPrompt(input))return [];
     const agent=input.session.agentSnapshot,definition=isRoleSnapshot(agent)?agent.definition:null;
     const rule=definition?.projects?.[0];
     const projectContext=!input.workspace&&input.assistantContext?input.assistantContext.prompt:!input.workspace&&rule?`<project id="${xmlText(input.session.projectId)}" name="${xmlText(input.projectName??rule.name)}">\n<cwd>${xmlText(input.workingDirectory)}</cwd>\n<rules>${xmlText(rule.rules)}</rules>\n</project>`:'';
@@ -250,6 +252,7 @@ export function createPiEventMapper(showActionSummary: boolean, workingDirectory
 export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
   constructor(private readonly modelSource: () => Promise<Awaited<ReturnType<typeof loadModelConfiguration>> & { model?: import("@earendil-works/pi-ai").Model<import("@earendil-works/pi-ai").Api> }> = loadModelConfiguration, private readonly toolSearchDependencies: ToolSearchDependencies = {}, private readonly contextFilesSource:(id:string)=>ContextSnapshot = ()=>({documents:[]})) {}
   private readonly handles = new Map<string, Handle>();
+  private readonly previews = new Map<string, { fingerprint: string; value: SessionPreview }>();
 
   setAssistant(handle:object,assistant:SessionRuntimeInput["session"]["agentSnapshot"],context?:SessionRuntimeInput['assistantContext']){const h=handle as Handle;if(JSON.stringify(h.input.session.agentSnapshot)!==JSON.stringify(assistant)||h.input.assistantContext?.key!==context?.key){h.input.session.agentSnapshot=assistant;h.input.assistantContext=context;h.promptDirty=true;}}
 
@@ -272,6 +275,7 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     };
     const loader = loaderFor(input, referenceScope, searchScope, toolSearchScope, pi => {
       extension = pi;
+      pi.on('before_agent_start',event=>{if(hasEmptyPrompt(input))event.systemPromptOptions.forceSystemPrompt='';});
       registerDocumentTools(pi, input.workingDirectory, sessionFilesRoot);
     });
     let context = this.contextFilesSource(input.session.id);
@@ -456,40 +460,6 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     }
   }
 
-  requestEntries(handle: object) {
-    const value=handle as Handle;
-    const legacy=value.manager.getEntries().flatMap(entry => entry.type === 'custom' && ['workspace_request','workspace_request_result','workspace_request_acknowledged'].includes(entry.customType) ? [{type:entry.customType,data:entry.data}] : []);
-    return [...legacy,...readWorkspaceRequests(this.requestIdentity(value))];
-  }
-
-  requestEntry(handle: object, type: string, data: unknown) {
-    return appendWorkspaceRequest(this.requestIdentity(handle as Handle),type,data);
-  }
-
-  recordRequest(input:SessionRuntimeInput,type:string,data:unknown) {
-    const ref=input.session.nativeRef;
-    if(!input.workspace||!ref||typeof ref.sessionFile!=='string'||typeof ref.sessionId!=='string')throw new DomainError('NO_NATIVE_REF','工作区请求缺少精确原生身份',409,true);
-    readNativeFile(ref.sessionFile,input.workingDirectory,ref.sessionId);
-    return appendWorkspaceRequest({sessionId:input.session.id,workspaceId:input.workspace.id,nativeSessionId:ref.sessionId,sessionFile:ref.sessionFile},type,data);
-  }
-
-  private requestIdentity(handle: Handle): WorkspaceRequestIdentity {
-    const sessionFile=handle.manager.getSessionFile();
-    if(!handle.input.workspace||!sessionFile)throw new DomainError('NO_NATIVE_REF','工作区请求记录缺少原生会话身份',409,true);
-    return {sessionId:handle.input.session.id,workspaceId:handle.input.workspace.id,nativeSessionId:handle.manager.getSessionId(),sessionFile};
-  }
-
-  async readRequestEntries(input: SessionRuntimeInput) {
-    const handle=this.handles.get(input.session.id);
-    if(handle)return this.requestEntries(handle);
-    const ref=input.session.nativeRef;
-    if(!ref)return [];
-    if(!input.workspace||typeof ref.sessionFile!=='string'||typeof ref.sessionId!=='string')throw new DomainError('NO_NATIVE_REF','工作区原生会话身份无效',409,true);
-    const {entries}=readNativeFile(ref.sessionFile,input.workingDirectory,ref.sessionId);
-    const legacy=entries.flatMap(entry=>entry.type==='custom'&&['workspace_request','workspace_request_result','workspace_request_acknowledged'].includes(entry.customType)?[{type:entry.customType,data:entry.data}]:[]);
-    return [...legacy,...readWorkspaceRequests({sessionId:input.session.id,workspaceId:input.workspace.id,nativeSessionId:ref.sessionId,sessionFile:ref.sessionFile})];
-  }
-
   isBusy(handle: object) { return !(handle as Handle).session.isIdle; }
 
   subscribe(handle: object, listener: (event: AgentEvent) => void) {
@@ -577,16 +547,34 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     return { header: structuredClone(handle?.manager.getHeader() ?? native.header), entries, leaf, sessionFile: ref.sessionFile, cwd: input.workingDirectory };
   }
 
-  operationEvidence(input: SessionRuntimeInput): JsonObject {
-    if (!input.session.nativeRef) return {};
-    const snapshot = this.snapshot(input);
-    return { nativeRef: structuredClone(input.session.nativeRef), fileSha256: fileDigest(snapshot.sessionFile), leafId: snapshot.leaf, entryIds: snapshot.entries.map(entry => entry.id) };
-  }
 
   preview(session:{nativeRef:JsonObject|null;createdAt:string}):SessionPreview {
     if(!session.nativeRef)return sessionPreview([],session.createdAt);
-    try{const ref=session.nativeRef;if(typeof ref.sessionFile!=='string'||typeof ref.cwd!=='string'||typeof ref.sessionId!=='string')throw new Error('invalid identity');const snapshot=readTreeFile(ref.sessionFile,ref.cwd,ref.sessionId);return sessionPreview(snapshot.entries.map(item=>item.entry),session.createdAt);}
-    catch{return {lastUserInput:null,lastActivityAt:null,previewUnavailable:true};}
+    const key=JSON.stringify([session.nativeRef.sessionFile,session.nativeRef.cwd,session.nativeRef.sessionId,session.createdAt]);
+    try {
+      const ref=session.nativeRef;
+      if(typeof ref.sessionFile!=='string'||typeof ref.cwd!=='string'||typeof ref.sessionId!=='string')throw new Error('invalid identity');
+      const fingerprint=()=>{
+        const stat=statSync(ref.sessionFile as string,{bigint:true});
+        if(!stat.isFile())throw new Error('invalid history file');
+        return [stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');
+      };
+      const before=fingerprint(),cached=this.previews.get(key);
+      if(cached?.fingerprint===before){
+        this.previews.delete(key);this.previews.set(key,cached);
+        return {...cached.value};
+      }
+      this.previews.delete(key);
+      const snapshot=readTreeFile(ref.sessionFile,ref.cwd,ref.sessionId);
+      const value=sessionPreview(snapshot.entries.map(item=>item.entry),session.createdAt);
+      if(before!==fingerprint())throw new Error('history changed during preview');
+      this.previews.set(key,{fingerprint:before,value});
+      if(this.previews.size>256)this.previews.delete(this.previews.keys().next().value!);
+      return {...value};
+    } catch {
+      this.previews.delete(key);
+      return {lastUserInput:null,lastActivityAt:null,previewUnavailable:true};
+    }
   }
 
   async models(input: SessionRuntimeInput): Promise<import('@/domain/session-tools').SessionModelView> {
@@ -653,6 +641,21 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     const snapshot = this.snapshot(input);
     const entries = scope === 'tree' ? snapshot.entries : branchEntries(snapshot.entries, snapshot.leaf);
     return renderSessionExport(snapshot.header!, entries, format, input.session.id + ' · ' + scope);
+  }
+
+  readContextContent(sessionId:string):NativeContextContent {
+    const handle=this.handles.get(sessionId);
+    if(!handle)throw new DomainError('RUNTIME_NOT_OPEN','会话尚未连接，请先打开会话后查看上下文',409,true);
+    const session=handle.session;
+    // Read only public SDK state. Do not refresh or prepare a future request here.
+    return structuredClone({
+      readAt:new Date().toISOString(),
+      activity:session.isCompacting?'compacting':session.isIdle?'idle':'running',
+      // SDK's getter rebuilds its default when forceSystemPrompt is an empty string.
+      systemPrompt:hasEmptyPrompt(handle.input)?'':session.systemPrompt,
+      messages:session.messages,
+      tools:session.state.tools.map(tool=>({name:tool.name,description:tool.description,parameters:tool.parameters})),
+    });
   }
 
   async inspect(input: SessionRuntimeInput): Promise<NativeContextInspection> {

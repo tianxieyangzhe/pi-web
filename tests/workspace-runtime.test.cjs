@@ -24,11 +24,9 @@ test('production runtime restores exact native identity, uses native coding tool
   assert(!handle.session.getCallableToolNames().some(name=>/^(workspace_|project_)/.test(name)));
   const one=handle.manager.appendMessage({role:'user',content:'first branch',timestamp:Date.now()});handle.manager.resetLeaf();const two=handle.manager.appendMessage({role:'user',content:'second branch',timestamp:Date.now()});
   const nativeBeforeJournal=fs.readFileSync(nativeRef.sessionFile,'utf8');
-  runtime.requestEntry(handle,'workspace_request',{key:'k',hash:'h'});assert.equal(runtime.requestEntries(handle).length,1);
   assert.equal(fs.readFileSync(nativeRef.sessionFile,'utf8'),nativeBeforeJournal,'application evidence must not change Pi file');
   const tree=await runtime.readTree(input);assert(tree.entries.some(({entry})=>entry.id===one));assert(tree.entries.some(({entry})=>entry.id===two));
   await runtime.close(handle);handle=null;const before=fs.readFileSync(nativeRef.sessionFile,'utf8');
-  assert.equal((await runtime.readRequestEntries(input))[0].data.key,'k');
   assert.equal(fs.readFileSync(nativeRef.sessionFile,'utf8'),before);
   const coldTree=await runtime.readTree(input);assert(coldTree.entries.some(({entry})=>entry.id===one));assert(coldTree.entries.some(({entry})=>entry.id===two));assert.equal(fs.readFileSync(nativeRef.sessionFile,'utf8'),before);
   // Reproduce an existing conversation with obsolete tool declarations and successful calls.
@@ -37,7 +35,7 @@ test('production runtime restores exact native identity, uses native coding tool
   legacy.appendMessage({role:'assistant',content:[{type:'toolCall',id:'legacy-list',name:'workspace_list',arguments:{}}],api:'openai-completions',provider:'fake',model:'fake',usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}},stopReason:'toolUse',timestamp:Date.now()});
   legacy.appendMessage({role:'toolResult',toolCallId:'legacy-list',toolName:'workspace_list',content:[{type:'text',text:'old project listing'}],isError:false,timestamp:Date.now()});
   const legacyBeforeRestore=fs.readFileSync(nativeRef.sessionFile,'utf8');
-  handle=await runtime.restore(input);assert.equal(runtime.requestEntries(handle)[0].data.key,'k');assert.equal(handle.manager.getSessionId(),nativeRef.sessionId);
+  handle=await runtime.restore(input);assert.equal(handle.manager.getSessionId(),nativeRef.sessionId);
   const calls=[],payloads=[],payloadTasks=[];let networkAttempted=false;
   function capture(h){h.session.agent.streamFunction=(_model,context)=>{
    payloadTasks.push(transport.stream(_model,context,{apiKey:'offline-test',onPayload(payload){payloads.push(payload);throw new Error('Offline capture complete');},fetch:async()=>{networkAttempted=true;throw new Error('Network forbidden');}}).result());
@@ -54,7 +52,6 @@ test('production runtime restores exact native identity, uses native coding tool
   assert(payloads[0].messages.some(message=>message.tool_calls?.some(call=>call.function.name==='workspace_list')),'historical calls remain in model context');
   assert(!JSON.stringify(calls[0].messages).includes('defaultProjectId'),'workspace structure belongs to system prompt, not chat messages');
   assert(!JSON.stringify(calls[0].messages).includes('workspace_request'),'request bookkeeping must not become model messages');
-  assert.equal(runtime.requestEntries(handle).length,1,'runtime send must not manufacture workspace context nodes');
   const changedWorkspace={...w,name:'Updated workspace'};
   const changedInput={...input,workspace:{...input.workspace,prompt:workspacePrompt(changedWorkspace,'a')}};
   assert.equal(runtime.getHandle(input.session.id,changedInput),undefined);
@@ -88,7 +85,6 @@ test('production runtime restores exact native identity, uses native coding tool
   await runtime.send(handle,'read default project, write and edit the second project, check cwd',()=>{},undefined,undefined,true);
   assert.equal(fs.readFileSync(path.join(b,'cross.txt'),'utf8'),'BB');
   assert.equal(fs.readFileSync(path.join(a,'file'),'utf8'),'A');
-  runtime.requestEntry(handle,'workspace_request_result',{key:'k',hash:'h',outcome:'settled'});
   const nativeEntries=handle.manager.getEntries();
   assert(!nativeEntries.some(entry=>entry.type==='custom'&&entry.customType.startsWith('workspace_request')));
   const results=nativeEntries.filter(entry=>entry.type==='message'&&entry.message.role==='toolResult'&&entry.message.toolCallId.startsWith('actual-tool-')).map(entry=>entry.message);
@@ -99,9 +95,7 @@ test('production runtime restores exact native identity, uses native coding tool
   // Old custom evidence remains readable; acknowledging it writes only the sidecar.
   handle.manager.appendCustomEntry('workspace_request',{key:'legacy',hash:'legacy-hash'});
   const beforeAck=fs.readFileSync(nativeRef.sessionFile,'utf8');
-  runtime.requestEntry(handle,'workspace_request_acknowledged',{key:'legacy',hash:'legacy-hash'});
   assert.equal(fs.readFileSync(nativeRef.sessionFile,'utf8'),beforeAck);
   await runtime.close(handle);handle=null;
-  const cold=await runtime.readRequestEntries(changedInput);assert(cold.some(entry=>entry.type==='workspace_request'&&entry.data.key==='legacy'));assert(cold.some(entry=>entry.type==='workspace_request_acknowledged'&&entry.data.key==='legacy'));
  }finally{if(handle)await runtime.close(handle);fs.rmSync(root,{recursive:true,force:true});}
 });

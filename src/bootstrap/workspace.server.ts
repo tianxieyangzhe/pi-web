@@ -37,5 +37,5 @@ function create() {
   }});
   return Object.assign(service, { userAuthorizationVersion });
 }
-const globalState=globalThis as typeof globalThis & {__workspaceServicesV1?:ReturnType<typeof create>};
-export const workspaceServices=guardUserService(globalState.__workspaceServicesV1??=create());
+const globalState=globalThis as typeof globalThis & {__workspaceServicesWithoutJournalV1?:ReturnType<typeof create>};
+export const workspaceServices=guardUserService(globalState.__workspaceServicesWithoutJournalV1??=create());

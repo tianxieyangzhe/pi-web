@@ -3,7 +3,6 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const Database=require('better-sqlite3');
 const {createSessionRepository}=require('../src/infrastructure/database/session-repository.ts');
 const {createProjectSessionService}=require('../src/application/project-session-service.ts');
-const {createProjectOperationStore}=require('../src/infrastructure/projects/operation-journal.server.ts');
 const {createdSessionId}=require('../src/domain/project-operations.ts');
 const os=require('node:os');
 function database(){const db=new Database(':memory:');db.pragma('foreign_keys=ON');for(const name of ['core-schema.sql','role-schema.sql','workspace-schema.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../src/infrastructure/database',name),'utf8'));db.prepare("INSERT INTO projects(id,name,kind,root_path,status,created_at,updated_at) VALUES('p','project','code','/tmp','active','now','now')").run();return db;}
@@ -19,23 +18,11 @@ test('target Schema has no memory/state copies; native identity and creation key
  }finally{db.close();}
 });
 test('create uses durable stable identity; DTO omits native paths and retired fields; invalid payloads cannot reuse a key',()=>{
- const db=database(),root=fs.mkdtempSync(path.join(os.tmpdir(),'project-model-')),sessions=createSessionRepository(db),operations=createProjectOperationStore(root);const service=createProjectSessionService({sessions,operations,projects:{get:()=>({id:'p',status:'active'})},catalog:{},assertWritable(){},deleteSession(){}});
+ const db=database(),root=fs.mkdtempSync(path.join(os.tmpdir(),'project-model-')),sessions=createSessionRepository(db);const service=createProjectSessionService({sessions,projects:{get:()=>({id:'p',status:'active'})},catalog:{},assertWritable(){},deleteSession(){}});
  try{const created=service.create('p',{purpose:'  work  '},'create');assert.equal(created.id,createdSessionId('p','create'));assert.equal(created.purpose,'work');assert.equal(service.create('p',{purpose:'work'},'create').id,created.id);assert.equal(sessions.listForProject('p').length,1);
   const etag=created.writeETag;sessions.setNativeRefIfAbsent(created.id,{kind:'pi',sessionId:'native',sessionFile:'/secret/one',cwd:'/tmp'});const dto=service.summary('p',created.id);assert.notEqual(dto.writeETag,etag);assert.equal(dto.status,'closed');for(const key of ['nativeRef','nativeMetadata','sessionMemoryId','createRequestKeyHash'])assert(!Object.hasOwn(dto,key));assert.equal(JSON.stringify(dto).includes('/secret'),false);
   const before=service.present(sessions.get(created.id)).writeETag;sessions.updateRuntime(created.id,{state:'running'});assert.equal(service.present(sessions.get(created.id)).writeETag,before);
   assert.throws(()=>service.create('p',{purpose:'new'},'create'),e=>e.code==='IDEMPOTENCY_CONFLICT');assert.throws(()=>service.create('p',{sessionMemoryId:'old'},'x'),e=>e.code==='INVALID_INPUT');assert.throws(()=>service.create('p',{purpose:'x'},undefined),e=>e.code==='INVALID_IDEMPOTENCY_KEY');assert.throws(()=>service.create('p',{purpose:'x'.repeat(2001)},'long'),e=>e.code==='INVALID_INPUT');
- }finally{db.close();fs.rmSync(root,{recursive:true,force:true});}
-});
-
-test('uncommitted create stays unknown after restart; explicit acknowledge never rebuilds; close retries preserve the row without lifecycle writes',async()=>{
- const db=database(),root=fs.mkdtempSync(path.join(os.tmpdir(),'create-recovery-')),repository=createSessionRepository(db),operations=createProjectOperationStore(root);const projects={get:()=>({id:'p',status:'active',rootPath:'/tmp'})};let fail=true,closeCount=0;
- const sessions={...repository,create(input){if(fail)throw Error('SQL failed');return repository.create(input);}};
- const service=createProjectSessionService({sessions,operations,projects,releaseHandle:async()=>{closeCount++;}});
- try{
- let operationId;assert.throws(()=>service.create('p',{purpose:'create'},'lost'),e=>{operationId=e.operationId;return e.code==='REQUEST_UNKNOWN';});assert.equal(repository.listForProject('p').length,0);fail=false;assert.throws(()=>service.create('p',{purpose:'create'},'lost'),e=>e.code==='REQUEST_UNKNOWN');assert.equal(repository.listForProject('p').length,0);
- const {createSessionToolsService}=require('../src/application/session-tools-service.ts');const tools=createSessionToolsService({sessions,operations,projects,runtime:{},execution:{},assertWritable(){},present:service.present,catalog:{}});
- assert.equal((await tools.recoverCreate('p',operationId,{operationId,action:'inspect'})).status,'unknown');assert.equal((await tools.recoverCreate('p',operationId,{operationId,action:'acknowledge-unknown'},'ack')).status,'acknowledged');assert.throws(()=>service.create('p',{purpose:'create'},'lost'),e=>e.code==='REQUEST_UNKNOWN');
- const created=service.create('p',{purpose:'new'},'next');const ended=await service.end('p',created.id,'end');const again=await service.end('p',created.id,'end');const different=await service.end('p',created.id,'other-end');assert.equal(ended.status,'closed');assert.equal(again.status,'closed');assert.equal(different.status,'closed');assert(!('endedAt' in ended));assert.equal(repository.get(created.id).endedAt,null);assert.equal(closeCount,3);assert.equal(repository.listForProject('p').length,1);
  }finally{db.close();fs.rmSync(root,{recursive:true,force:true});}
 });
 

@@ -45,15 +45,6 @@ export function parseMessageReferences(value: unknown, allowedProjectIds: Readon
       : buffer.subarray(0,4).toString("ascii") === "RIFF" && buffer.subarray(8,12).toString("ascii") === "WEBP" ? "image/webp" : null;
     const name = JSON.stringify(item.name);
     if (mime) { content.push({type:"text",text:`参考图片 ${name}`,referenceName:item.name},{type:"image",data:item.data,mimeType:mime}); continue; }
-    const extension = item.name.split('.').at(-1)?.toLowerCase();
-    const zipOffice = ['docx','xlsx','pptx','odt','ods','odp'].includes(extension ?? '') && buffer.subarray(0,4).equals(Buffer.from([80,75,3,4]));
-    const legacyOffice = ['doc','xls','ppt'].includes(extension ?? '') && buffer.subarray(0,8).equals(Buffer.from([208,207,17,224,161,177,26,225]));
-    const pdf = extension === 'pdf' && buffer.subarray(0,5).toString() === '%PDF-';
-    if (['docx','xlsx','pptx','odt','ods','odp','doc','xls','ppt','pdf'].includes(extension ?? '') && !zipOffice && !legacyOffice && !pdf) throw new DomainError('BINARY_FILE','文档格式与扩展名不匹配，请上传原始Office或PDF文件',415,true);
-    if (!zipOffice && !legacyOffice && !pdf) {
-      try { if (buffer.includes(0)) throw Error(); new TextDecoder('utf-8',{fatal:true}).decode(buffer); }
-      catch { throw new DomainError('BINARY_FILE','支持 UTF-8 文本、Office 文档、PDF 和 PNG/JPEG/GIF/WebP 图片',415,true); }
-    }
     content.push({type:'file',name:item.name,data:item.data});
   }
   return content;

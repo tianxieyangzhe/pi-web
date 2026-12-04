@@ -13,7 +13,7 @@ export function documentText(name: string, bytes: Buffer): { text?: string; note
   const ext=path.extname(name).toLowerCase();
   if (!['.docx','.xlsx','.pptx','.odt','.ods','.odp'].includes(ext)) {
     if (['.doc','.xls','.ppt','.pdf'].includes(ext)) return {note:'原件为二进制文档；需要通过 bash 和可用的文档解析器读取。未生成正文，请勿声称已经读到内容。'};
-    return {note:'UTF-8文件，可直接通过读取工具按行读取原件。'};
+    return {note:'已保留完整原件，未提取正文。请根据实际文件格式选择可用工具：文本可按行读取，二进制可通过 bash 和可用解析器处理；无法处理时如实说明。'};
   }
   try {
     let count=0,total=0;

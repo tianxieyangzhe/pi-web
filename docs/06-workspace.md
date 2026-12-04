@@ -1,8 +1,18 @@
 # 06｜Workspace 首期：项目集合与跨项目会话
 
+RECENT-001：顶层新建项目/工作区会话共用一个按钮及分组选择弹窗，选择已有Workspace后复用既有默认成员及创建API；最近会话由普通日常Project承载，不改WorkspaceSession/schema/Pi归属。
+
+FILE-006：Workspace管理员项目外本地链接复用03 /api/files与04投影，无需属于默认目录或Pi附件；成员内和访客接口边界不变，无SQL/Pi变化。
+
+CONTEXT-VIEW-001：GET /api/workspaces/:id/sessions/:sessionId/context/content归属核验复用本范围scope（当前身份及workspace_sessions/访客分区），只向Runtime传入已核验业务Session ID，不装配或刷新助手/成员配置；DTO复用02 NativeContextContent，读取与错误/no-store沿用03只读约定，无lease/幂等键/副作用，不自动恢复或初始化。Pi仍为该WorkspaceSession唯一原生会话，cwd/nativeRef/文件不变，无SQL写入或迁移。页面复用04三个tab及只读组件；验收覆盖工作区间/项目间归属、冷会话不恢复、运行中查看与原文/历史保留，状态记录于05 CONTEXT-VIEW-001。
+
+INPUT-GUARD-001：Workspace页面复用04的当前请求限制与草稿保留。POST messages在准备前登记同键Promise并取得本会话互斥；同键等待准备成功后接受，失败复用原错误，异载荷409；执行失败通过原SSE报告，本进程同键重试返回失败且不重发。其他入口沿用当前运行许可，保留进程内互斥，不引入操作日志、持久状态或SQL迁移。验收状态与通用范围统一记录于05 INPUT-GUARD-001。
+
+OPERATION-JOURNAL-REMOVE-001：用户要求全仓库删除操作证据日志实现及全部调用。WorkspaceRequestJournal及其prepared/unknown/acknowledge恢复规则整体退役，不读写sidecar、不分析旧custom作为门禁，不采集操作前后证据摘要。历史文件/Pi节点原样保留。请求保护和本轮usage/changes边界只在进程内，重启不恢复、不重发；缺边界返回null。SQL创建约束、归属、租约与互斥保留；recover返回404；错误直接返回原错误且不引入人工核对状态。Workspace专属验收通过：旧日志不限制打开与发送，新动作无日志写入，模型/纠正/清空失败后新键可继续，租约/归属/互斥/删除等待及Pi历史保留正确，进程重建不恢复轮次边界。对应API测试文件与53项合计结果唯一记录于05 OPERATION-JOURNAL-REMOVE-001；类型与差异检查通过。无迁移或部署，浏览器与213未验收。
+
 PERF-001：优化2000～3000及更多节点会话的打开、输入和滚动。保持完整Pi历史、分支、定位及原API契约；共享投影与实施细节唯一见04 PERF-001，覆盖独立项目和Workspace。验收：约3000节点下检查打开、连续输入、对话/树滚动、原文展开、节点定位及键盘跨窗口导航。状态：代码已接入，类型与差异检查通过；无API变化未新增或运行测试；浏览器性能待验，未构建/部署，不改持久数据。
 
-OPT-015：Workspace复用04的全页断链刷新门禁；当前Session实际断链/心跳失败/服务端关闭均锁定页面，主动切换不锁定，原Session/Pi/后台任务及API不变，验收统一见13 §8。
+OPT-015：Workspace复用04的全页断链刷新门禁；当前Session实际断链/心跳失败/服务端关闭均锁定页面，主动切换不锁定，原Session/Pi/后台任务及API不变，验收统一见13 §8。 标签页进入后台时主动暂停共享及会话订阅，释放该页面lease并将会话连接标为不可操作；后台已受理任务继续执行。回到前台自动重新open/订阅并读取当前快照，完成原有ready校验后恢复会话操作，不重发输入；隐藏期间及已被替换连接的迟到错误不触发刷新门禁。前台有效连接的真实异常仍按本规则锁定。
 
 OPT-013/014：Workspace复用04的会话检查前端筛选及首个/单次工具、custom默认折叠投影；完整messages/导出/父链原文和Pi身份不变，不新增模型/API，验收索引见13 §7。
 
@@ -27,7 +37,7 @@ SSE-001：Workspace既有events接口共用03的entry_appended原生身份转发
 
 ## CHANGE-001｜Workspace最新一轮原生编辑差异
 
-Workspace专属事实仅复用所属Pi Session Tree和已有workspace_request/result记录。最新无operation的workspace_request为根请求，runId取其key，边界取entryIds及匹配result.entryIds；operation=steer的记录不新建轮次。GET /api/workspaces/:id/sessions/:sessionId/changes及changes/content?runId=&fileId=先验证workspace_sessions所属workspace_id，其余DTO、匹配、只读和错误遵循03 CHANGE-001；缺少可信边界不猜测。无新增表/字段、文件扫描、正文快照、额度或Pi调用。
+Workspace最新轮changes只读所属Pi树及当前进程内发送前后的entryIds边界，runId为该根请求key，steer不另起轮。重启缺边界返回未记录，不读历史操作日志；DTO、归属和错误沿用03 CHANGE-001。
 
 UI-057：Workspace会话辅助按钮组恢复至标题栏右侧，与标题同一行，依次为本轮变更、文件检查、会话检查；三个按钮统一采用04定义的共享primary绿色背景，与发送按钮同色；发送按钮使用共享24×24px图标尺寸；共享标准尺寸与长标题省略遵循04 UI-057，不改变模型/API。
 
@@ -48,7 +58,7 @@ UI-049：Workspace采用04连续工具组投影，复用Conversation/Disclosure�
 
 ## RUN-001｜Workspace单轮统计
 
-WorkspaceSession复用02 RUN-001的统计定义及RUN-002原生用量派生规则、03 RUN-001事件DTO与累加规则、04的单处投影。既有POST S/messages接受新请求后计时，幂等重放不产生新统计；RUN-002：GET S/events同步通用03的进程内快照恢复及messages.latestRunUsage和run_progress，切换回来通过SSE ready.runMetrics恢复耗时及已报告Token，快照按通用03进程共享、不随事件服务重建清除；新根请求替换，结束/关闭保留内存；重启后不恢复耗时。根workspace_request/result复用现有journal增加原生entryIds前后边界，用于原生usage归属（steer不另起轮）；历史记录缺边界返回null，不改写旧数据。沿用归属/lease/忙碌/unknown门禁及错误，统计本次Runtime.send的assistant message_end，工具循环及steer归原轮次；正常/停止/失败收尾只发送一份。GET S/messages同步增加03 RUN-001的tokenUsage累计DTO，复用本次readTree全树数据按02口径累计，包含压缩与非活动分支；空树为0，缺失用量标不完整。RUN-003：页面按04独立显示最后一轮Token、耗时及会话累计，缺失项单独标不可用，不互相隐藏；重开恢复累计及原生最新轮Token，耗时仅原进程内可用，不逐历史轮次展示。取消新增统计文件，不保存统计计数；既有journal仅增加执行边界，无新SQL/原生历史写入或Pi调用，不改写旧记录或迁移；验收及状态见05 RUN-002。
+WorkspaceSession复用02 RUN-001的统计定义及RUN-002原生用量派生规则、03 RUN-001事件DTO与累加规则、04的单处投影。既有POST S/messages接受新请求后计时，幂等重放不产生新统计；RUN-002：GET S/events同步通用03的进程内快照恢复及messages.latestRunUsage和run_progress，切换回来通过SSE ready.runMetrics恢复耗时及已报告Token，快照按通用03进程共享、不随事件服务重建清除；新根请求替换，结束/关闭保留内存；重启后不恢复耗时。根请求只在当前进程保存原生entryIds前后边界，用于原生usage归属（steer不另起轮）；历史记录缺边界返回null，不改写旧数据。沿用归属/lease/忙碌门禁及错误，统计本次Runtime.send的assistant message_end，工具循环及steer归原轮次；正常/停止/失败收尾只发送一份。GET S/messages同步增加03 RUN-001的tokenUsage累计DTO，复用本次readTree全树数据按02口径累计，包含压缩与非活动分支；空树为0，缺失用量标不完整。RUN-003：页面按04独立显示最后一轮Token、耗时及会话累计，缺失项单独标不可用，不互相隐藏；重开恢复累计；最新轮Token仅当前进程有边界时可恢复，耗时仅原进程内可用，不逐历史轮次展示。取消新增统计文件，不保存统计计数；运行边界仅进程内，无新SQL/原生历史写入或Pi调用，不改写旧记录或迁移；验收及状态见05 RUN-002。
 
 
 FILE-003：新增GET /api/workspaces/:id/sessions/:sessionId/files/content与files/download，application先从workspace_sessions核验归属并读取nativeRef，复用03会话目录只读契约；不得将Workspace会话文件当作WorkspaceProject文件。无新模型/表/迁移，无Pi调用。点击当前会话文件链接先预览，左上角下载原件。
@@ -57,7 +67,7 @@ FILE-003：新增GET /api/workspaces/:id/sessions/:sessionId/files/content与fil
 FILE-002：工作区文件预览同步支持通用03定义的XLSX/PPTX/PDF派生格式，按工作区项目归属读取；PDF仍经同范围download API获取，不新增Workspace模型/表或授权。页面复用文件浮窗与原件下载，验收按05 FILE-002的两类API测试。
 
 
-IMG-FAIL-001：图片输入不支持沿用03的明确错误分类；Workspace消息已有已知DomainError的failed收尾，保持idle，未确认结束仍保留unknown；不自动修改旧请求证据。
+IMG-FAIL-001：图片输入不支持沿用03的明确错误分类；Workspace消息已有已知DomainError的failed收尾，直接报告实际错误并释放运行锁，不生成未知门禁。
 
 ## FILE-001 工作区文件下载与Word预览
 
@@ -112,13 +122,17 @@ Workspace 保存自身身份并拥有其工作区项目集合，同时保存列�
 
 工作区范围以服务端保存的 WorkspaceProject 归属和状态为准，系统提示词不授予目录权限。
 
-每个 Workspace 可以拥有零个或多个 Session；每个工作区 Session 只属于一个 Workspace。首期要求至少一个项目及一个默认项目。配置在工作区没有运行、压缩或待核对请求时条件更新；已有会话的默认项目不得移除或改目录。Workspace 本身首期不提供物理删除或归档；会话允许用户显式删除，见 WSP-015。
+每个 Workspace 可以拥有零个或多个 Session；每个工作区 Session 只属于一个 Workspace。首期要求至少一个项目及一个默认项目。配置在工作区没有运行、压缩时条件更新；已有会话的默认项目不得移除或改目录。Workspace 本身首期不提供物理删除或归档；会话允许用户显式删除，见 WSP-015。
 
 ### 2.3 Session
 
 SLIST-002同步适用于WorkspaceSessionDTO：返回lastOpenedAt，按02的SessionOpenHistory记录workspace作用域和精确owner/session身份，按03在成功打开颁发lease前记录；与Project相互隔离，无workspace_sessions变更或历史回填。侧栏标题仅用最新用户输入，时间仅用最后打开时间，投影按04。
 
 SLIST-001同步适用于WorkspaceSessionDTO：增加通用02定义的lastUserInput/lastActivityAt/previewUnavailable，只读所属Pi树派生，列表投影与用户气泡右对齐复用04规则，不写workspace_sessions或purpose。
+
+SCONN-002：Workspace复用03的助手精确刷新、共享SSE订阅替换及事件循环调度规则，完整树/参考DTO不变，真实断流门禁保持。
+
+SLIST-001性能修复：Workspace列表复用01/03的派生预览文件指纹缓存，原nativeRef/DTO及读取失败语义不变。不新增接口、存储或迁移。
 
 SCONN-001同样适用于Workspace：公共会话只暴露status=open|closed，来源为连接租约；不暴露内部state/历史endedAt。历史ended_at不限制重新打开同一Pi会话，新关闭不调用Repository.end或写SQL。事件ready提供订阅时运行快照；回答、压缩与恢复反馈使用SSE和事件触发的读取，不轮询。旧end作为关闭兼容入口，DELETE实际移除workspace_sessions记录。当前许可按本段及通用02/03连接契约；不改变默认目录、身份、journal或数据库结构。
 
@@ -179,11 +193,13 @@ Pi 初始 cwd 为选定项目根目录。访问其他项目时显式定位目标
 
 ### 3.3 首期装配规则
 
-Pi DefaultResourceLoader 保留默认提示词，使用 appendSystemPrompt 添加带来源标签的 XML 工作区结构体及原生工具路径说明，关闭隐式资源发现。定位规则单独放在 <project_resolution> 标签中，明确先按用户提到的项目名称匹配 <projects> 中的项目，再以对应 <cwd> 为检索起点。结构体 projects 是当前完整项目清单，workspace.cwd 仅表示默认目录，不缩小 projects 范围；项目定位直接采用 projects[].cwd，不从知识库、README 或历史工具结果反推。历史 workspace_* 调用记录仅是旧记录，提示词明确旧工具已退役，项目编码工具为 read/bash/edit/write；可选联网工具以本轮实际声明为准（SEARCH-002），不得把联网工具当作本地项目检索入口。保留历史原文，不注册兼容工具或把错误调用重定向为原生工具。每次根请求在会话互斥内重读本工作区配置；空闲句柄配置变化时释放并按精确 nativeRef 恢复，不更换树。工具循环固定使用本轮配置。
+WSP-PROMPT-001验收：定位提示词精简后仍区分完整工作区清单与助手范围清单，项目匹配与相对/跨项目目录规则明确；XML转义、项目内容、API、Pi身份和工具权限不变。状态：提示词与文档已精简，TypeScript语法与git diff --check通过；纯提示词调整，未新增或运行API/非API测试，未构建、部署或调用真实模型。
+
+Pi DefaultResourceLoader 保留默认提示词，使用 appendSystemPrompt 添加带来源标签的 XML 工作区结构体及原生工具路径说明，关闭隐式资源发现。定位规则单独放在 <project_resolution> 标签中，明确先按用户提到的项目名称匹配 <projects> 中的项目，再以对应 <cwd> 为检索起点。结构体 projects 是当前完整项目清单，workspace.cwd 仅表示默认目录，不缩小 projects 范围；项目定位直接采用 projects[].cwd，不从知识库、README 或历史工具结果反推。WSP-PROMPT-001：project_resolution只说明清单范围、按name/cwd定位、默认目录与跨项目路径。删除旧工具退役、工具名称枚举、联网用途、知识库/README/历史反推禁止、文件系统沙箱及Session派发等冗余提醒，不为不存在的能力增加提示词；当前工具以实际声明为准。保留历史原文，不注册兼容工具或把错误调用重定向为原生工具。每次根请求在会话互斥内重读本工作区配置；空闲句柄配置变化时释放并按精确 nativeRef 恢复，不更换树。工具循环固定使用本轮配置。
 
 结构体上限 64KiB UTF-8，消息正文上限 32KiB；项目数组最多 32 项，按项目 ID 排序。超限返回 WORKSPACE_CONTEXT_TOO_LARGE，不截断项目。模型装配遵循 `01` 的应用级 Pi 配置及当前 Session 模型选择，自动压缩按03 PSES-021开启，使用Pi默认参数及原生溢出恢复；最终仍失败才返回CONTEXT_LIMIT_REACHED，应用不重发。
 
-工作区结构体不通过 `workspace_context` custom message 替代系统提示词。本期不定义 Agent.md 格式或说明文件预算。当前 Pi 在模型请求的 role=system 消息中传递系统提示词，不要求 context.systemPrompt 字段有值，也不把它作为普通消息写入原生会话文件；原生树缺少系统提示词节点不能作为未注入的证据。项目集合直接取系统提示词中的结构体，不通过工具或读取磁盘发现集合。Workspace Runtime 不注册任何 workspace_* 工具；请求幂等和恢复记账保存于应用独立 journal，不追加 Pi custom 节点，不转换为模型消息；旧的请求记账 custom 节点只读兼容，原文仍按完整树规则展示。
+工作区结构体不通过 `workspace_context` custom message 替代系统提示词。本期不定义 Agent.md 格式或说明文件预算。当前 Pi 在模型请求的 role=system 消息中传递系统提示词，不要求 context.systemPrompt 字段有值，也不把它作为普通消息写入原生会话文件；原生树缺少系统提示词节点不能作为未注入的证据。项目集合直接取系统提示词中的结构体，不通过工具或读取磁盘发现集合。Workspace Runtime 不注册任何 workspace_* 工具；请求幂等只保留进程内保护，不写应用日志或Pi custom；旧请求custom原文仍按完整树规则展示。
 
 ## 4. Pi 原生编码工具
 
@@ -199,17 +215,15 @@ Pi cwd 固定为会话默认项目目录；原生工具相对路径从该目录�
 
 Workspace/WorkspaceProject 为一对多外键归属关系；不同工作区的项目身份独立，不跨工作区复用记录，不按路径判定身份或设置跨模式唯一约束。Workspace/Session 为一对多关系，每个 Session 独占 Pi 身份。目标工作区使用 workspaces、workspace_projects、workspace_sessions 三张表，不复用独立项目 sessions 的 Project 外键。
 
-workspaces 保存 id/name/default_project_id、创建幂等键及载荷摘要、时间；workspace_projects 保存 id/workspace_id/root_path 和排序 ordinal，名称实时派生，无描述；workspace_sessions 保存 id/workspace_id/default_project_id/purpose/native_ref_json/ended_at、创建幂等键及摘要、时间。默认项目使用组合外键约束同 Workspace，会话的归属、default_project_id、创建身份及已建立 nativeRef 不可替换；工作区的默认项允许按 §6 条件更新，不能将会话不变约束套到 workspaces.default_project_id。所有历史外键 ON DELETE RESTRICT。运行状态在进程内，未确认请求由独立 WorkspaceRequestJournal 派生，不新增运行状态列。
+workspaces 保存 id/name/default_project_id、创建幂等键及载荷摘要、时间；workspace_projects 保存 id/workspace_id/root_path 和排序 ordinal，名称实时派生，无描述；workspace_sessions 保存 id/workspace_id/default_project_id/purpose/native_ref_json/ended_at、创建幂等键及摘要、时间。默认项目使用组合外键约束同 Workspace，会话的归属、default_project_id、创建身份及已建立 nativeRef 不可替换；工作区的默认项允许按 §6 条件更新，不能将会话不变约束套到 workspaces.default_project_id。所有历史外键 ON DELETE RESTRICT。运行状态在进程内，不定义未确认请求持久状态或新增运行状态列。
 
 工作区表数量保持三张；全局退役表及数量变化见 02“表数量与模型可读性”，本文只定义工作区专属映射：workspace_sessions 删除 session_memory_id、相关唯一/组合外键及身份触发器中的旧绑定检查；目标创建、派生和删除只写 workspace_sessions。会话 ID、workspace_id、default_project_id、purpose、时间、创建幂等事实及 native_ref_json 原值保留，不创建新归属或替代摘要。旧必填绑定未处理时阻止写入并返回 SCHEMA_INCOMPATIBLE，不为兼容结构生成占位记录。
 
 磁盘历史数据不在本次源码退役中删除或转换，不拼接 Pi 历史。全新空库使用目标 Schema，旧库不在应用启动时执行 DDL；历史表清理、归档及迁移须单独决定。
 
-### 5.1 请求记账与 Pi 对话隔离
+### 5.1 操作证据日志退役
 
-WorkspaceRequestJournal 是每个工作区 Session 的应用请求证据，不是对话或工具结果。它固定对应同一 Session ID、Workspace ID、Pi 原生 Session ID 与文件，位于原生 sessionFile 旁的 .workspace-requests.jsonl 文件；只存版本、归属身份、记录 ID、时间、type 和 data（请求 key、载荷 hash、可选 outcome，以及模型切换的可选 operation 标识），不存正文、项目配置、thinking 或工具内容。每条记录追加后 fsync，再调用 prompt；可靠结束后追加结果。无文件表示尚未有新请求，损坏、部分行或身份不符返回 REQUEST_UNKNOWN，禁止自动重发，不静默重建。
-
-原生旧请求节点按追加顺序只读合并在 journal 前供恢复判定；不迁移、删除或过滤已有 Pi 节点。新发送、结束回执及 acknowledge 均只追加 journal，不能调用 Pi appendCustomEntry。冷读按精确 nativeRef 读取原生旧证据与 journal，不启动 Runtime、不修改原生文件。该对象不拥有 Pi transcript，不新增 SQL 表，不触发历史库迁移；与 Pi 文件一同备份。Pi 正常消息与工具调用/结果仍由唯一 Pi Session 原生持久化，页面不拿应用记账冒充对话或工具结果。
+不定义WorkspaceRequestJournal持久对象。旧sidecar及Pi原生custom节点只作为磁盘历史保留，应用不再以其去重或限制操作；Pi全树投影仍保留已有节点原文。消息、模型切换、清空和纠正的同键保护只保存当前进程Promise及摘要，不写SQL或Pi。请求失败保留已发生的原生历史和文件副作用，不自动重发。
 
 ### 5.2 历史升级与本轮退役
 
@@ -235,21 +249,21 @@ WorkspaceRequestJournal 是每个工作区 Session 的应用请求证据，不�
 | --- | --- | --- |
 | GET /workspaces；GET /workspaces/:id | WorkspaceDTO（id/name/defaultProjectId/projects/writeETag） | 只读本范围；旧库不伪装空列表 |
 | POST /workspaces | name、projects[{rootPath}]、defaultProjectIndex → WorkspaceDTO | 1..32 项、名称 1..120 字；服务端检查所选项为可访问目录，不查询其他范围路径；同事务插入工作区/项目并绑定默认项 |
-| PUT /workspaces/:id | name、projects[{id?,rootPath}]、defaultProjectIndex → WorkspaceDTO | If-Match；整组保存，受引用默认目录固定；无运行/压缩/unknown 才允许，不同步其他范围 |
+| PUT /workspaces/:id | name、projects[{id?,rootPath}]、defaultProjectIndex → WorkspaceDTO | If-Match；整组保存，受引用默认目录固定；无运行/压缩 才允许，不同步其他范围 |
 | GET /workspaces/directories?path= | DirectoryDTO（path/parent/directories[{name,path}]） | 仅目录元数据，不读文件；缺省为服务 cwd；可信部署边界，不授予模型权限 |
 | GET/POST /workspaces/:id/sessions | POST defaultProjectId?、purpose? → WorkspaceSessionDTO | 默认选工作区默认项，同事务只创建 Session，重复创建返回同一记录；GET 返回本工作区会话 |
 | GET /workspaces/:id/sessions/:sid | WorkspaceSessionDTO（id/workspaceId/defaultProjectId/purpose/status/allowedActions） | 核验精确工作区归属，不下发 nativeRef |
 | POST S/runtime/open、pong、close；GET S/events | 沿用 `03` 租约与订阅 DTO；open 允许无正文、零字节请求流或 {}，pong/close 仍要求各自参数 | 复用 SessionPresence/SessionEvents；后台请求持有使用权，断线、切换或退出登录不停止执行，重连不重发 |
-| GET/POST S/messages | GET 完整 Tree；POST content、references? → 202 accepted | 有效 lease；正文不改写，附件格式及跨轮上下文按03 PSES-006/PSES-022，项目位置参考按PSES-024，非图片上传按PSES-025，客户端租约失效恢复按03 PSES-026，项目引用限本 Workspace；messages遇会话busy返回409；运行中纠正使用WSP-020的steer入口 |
-| POST S/interrupt、restore、end | 无业务正文（无正文、零字节请求流或 {}）→ SessionDTO | interrupt 调用 abort 并等待；restore 只恢复可确定失败状态，unknown 先核对；end 仅空闲，保留历史 |
+| GET/POST S/messages | GET 完整 Tree；POST content、references? → 202 accepted | 有效 lease；正文不改写，附件格式及跨轮上下文按03 PSES-006/PSES-022，项目位置参考按PSES-024，消息请求不经过空Next Proxy，沿用PSES-023完整请求体及额度校验；非图片上传按PSES-025接受任意文件类型（包括pcap/pcapng），可处理性由模型及工具决定，客户端租约失效恢复按03 PSES-026，项目引用限本 Workspace；messages遇会话busy返回409；运行中纠正使用WSP-020的steer入口 |
+| POST S/interrupt、restore、end | 无业务正文（无正文、零字节请求流或 {}）→ SessionDTO | interrupt 调用 abort 并等待；restore 只恢复可确定失败状态，end 仅空闲，保留历史 |
 | GET S/context；POST S/compact、compact/cancel | 通用 NativeContextInspection | 此API为手动入口，压缩与消息互斥；自动压缩按03 PSES-021由唯一Pi会话执行 |
-| POST S/recover | action=inspect/acknowledge-unknown | 检查请求 journal 及只读旧证据；用户承认未知时写 journal 回执，再解除本会话门禁，不重发旧输入 |
+| POST S/recover | 已退役 | 404，不读写历史日志或Pi |
 
 无业务正文的操作按实际读取的字节数判断空请求，不能依据 request.body 是否存在；零字节等价 {}，非空正文必须是合法 JSON 对象且不含未知字段。仅空白、损坏 JSON、数组、null 仍返回 INVALID_JSON，正文容量限制不变；创建、消息及其他必填正文接口继续拒绝空正文。
 
 S=/workspaces/:id/sessions/:sid。配置 JSON ≤64KiB，目录元数据 ≤2000 子项，purpose ≤500 字符。保存前文件检查在事务外，最终归属/ETag/幂等与 SQL 写入在同一短事务。输出字段来自本范围记录或 Pi 原生证据，工具和 Tree 保留全部原文，不下发原生文件路径或句柄。
 
-消息在 prompt 前向独立 journal 写 workspace_request 准备证据（键、摘要、不含正文），可靠结束后写 workspace_request_result，不追加 Pi custom 节点。重启或异常留下未决准备记录则为 unknown，不重复 prompt；相同键返回已接受回执。所有入口先核验 session.workspaceId；unknown 阻止消息、结束及配置写入，允许读历史与显式核对。失败保留已发生文件副作用。没有准备证据前失败不视为已接受。错误包括 INVALID_INPUT/400、NOT_FOUND/404、PRECONDITION_REQUIRED/428、WRITE_CONFLICT/409、IDEMPOTENCY_CONFLICT/409、SESSION_BUSY/409、REQUEST_UNKNOWN/409、SCHEMA_INCOMPATIBLE/409、PATH_OUTSIDE_WORKSPACE/403。
+消息在本会话运行互斥内校验当前归属、lease、输入及工具选项，然后直接调用Pi prompt；同键保护仅进程内。正常或异常结束释放锁并直接报告结果，不写操作准备/结果文件，不制造未知状态。已有文件副作用及Pi历史保留，不自动重发。错误沿用通用输入、归属、租约、互斥及Runtime错误。
 
 模型工具沿用 Pi 原生参数；相对路径对应会话 cwd，跨项目使用系统提示词中的绝对路径。不把项目 ID 作为自定义工具参数。
 
@@ -276,7 +290,7 @@ Workspace 的新增页面按 Workspace 自身的模型和 API 定义，不以现
 
 Workspace 导航允许列出并选择多个独立 Session；当前选中 Session 展示一个会话画布及其唯一 Pi Tree，切换会话时展示对应的独立历史。所有左侧按钮和实际会话身份变化按 `04` 先关闭现有弹窗；文件预览与文件检查的窗口行为统一遵循04及13 OPT-006，共用resizable AuxiliaryDialog的初始位置/尺寸、移动、八方向缩放、最大化/还原、关闭及重开复位。文件与会话检查使用04定义的等高非模态浮窗，标题栏支持指针拖动及键盘移动，复用AuxiliaryDialog的位置边界和生命周期；保持Composer和左侧可交互，左侧任意单击关闭浮窗，不为主会话保留辅助右侧列。跨项目操作展示目标项目，不生成项目会话标签或子会话。首期不新增Agent.md 管理入口，页面只能投影已定义 API 的真实结果。
 
-会话树复用04的Pi TUI样式投影（分叉连线、平齐单链、选中游标与活动路径），不改变工作区API或Pi分支。会话区移除打开/关闭文字和开闭按钮；会话检查入口、设置容器、Session信息和模型/上下文统一复用04的投影；“会话树”和“Session 设置”为选项卡，不呈现操作按钮外观。Session设置移除助手分区，名称与更换仅投影Composer引用入口；模型运行忙碌原因按04显示自然语言而非SESSION_BUSY。Session设置不展示“待核对操作”及核对/承认未知入口，不删除既有recover API、journal或unknown门禁，不自动重放或解除阻塞。
+会话树复用04的Pi TUI样式投影（分叉连线、平齐单链、选中游标与活动路径），不改变工作区API或Pi分支。会话区移除打开/关闭文字和开闭按钮；会话检查入口、设置容器、Session信息和模型/上下文统一复用04的投影；“会话树”“当前上下文”和“Session 设置”为选项卡，不呈现操作按钮外观。Session设置移除助手分区，名称与更换仅投影Composer引用入口；模型运行忙碌原因按04显示自然语言而非SESSION_BUSY。Session设置不展示“待核对操作”及核对/承认未知入口，recover API及应用操作日志/未知门禁已整体退役，不自动重放。
 
 共享组件通过 DTO 和 API 适配接入两种会话，不在组件中推导归属、目录权限或第二份运行状态。服务端差异包括会话归属、默认 cwd、Pi 原生工具 cwd，以及系统提示词中的 Workspace 结构体。
 
@@ -308,7 +322,7 @@ v1.0.0 提交复核：tests/workspace-model.test.cjs、tests/workspace-storage-m
 
 原生工具与系统提示词验收：tests/workspace-runtime.test.cjs 用实际 Runtime 和受控模型流验证注册表中只有 Pi 原生 read/bash/edit/write，不包含 workspace_*、project_* 或 codemode；先按默认 cwd 相对路径读取，再用第二个项目绝对路径创建、编辑、读取文件，并执行 bash pwd 验证 cwd。恢复与工作区改名后 role=system 均包含当前结构体，普通消息不含结构体或请求记账。tests/workspace-context.test.cjs 验证默认指导和项目结构；tests/workspace-tools.test.cjs 只验证附件 API 路径检查，不向模型注册工具。旧会话验证由 tests/workspace-runtime.test.cjs 先写入旧 system 工具声明和 workspace_* 调用历史，再精确恢复，检查 OpenAI Chat Completions onPayload 转换后的 messages/tools：system 包含当前全部项目绝对路径，tools 仅包含原生工具，历史原文仍保留；onPayload 截止，不发送网络请求。该测试与 tests/workspace-context.test.cjs 在 XML 格式下共 4 项通过，覆盖项目按 ID 排序、数据转义防止越出标签、转义后的容量限制，以及实际 OpenAI payload 包含当前完整 XML，git diff --check 通过。另对现场会话只读重放得到的 OpenAI payload 核实：全部 5 个项目路径在 system 中，当前 tools 仅原生四个；最新 workspace_list 尝试返回 Tool workspace_list not found，不属于仍注册或成功执行。此核查不证明真实模型一定遵循项目定位指令。三个文件共 4 项测试及类型检查通过，均使用临时目录、Pi 文件和受控流，不调用真实模型、不操作用户数据库、项目或历史。
 
-请求记账隔离由 tests/workspace-request-journal.test.cjs（落盘、身份一致性、损坏拒绝）、tests/workspace-runtime.test.cjs（新记账不产生 custom 节点、真实工具调用与结果入树、旧节点只读兼容及冷恢复）和 tests/workspace-session-api.test.cjs（幂等、unknown、结束回执写入失败不假报确定结果）共 7 项验证通过；类型检查与差异检查通过。没有改写现场数据库或 Pi 历史，既有 custom 节点继续原文保留；新版本 Runtime 加载后才停止追加应用回执节点。
+请求日志的旧实现及相关验收规则已退役，历史追溯使用Git。
 
 ## 9. 已退役计划
 
@@ -340,29 +354,29 @@ OPT-017：Workspace文件预览/检查复用04的返回上一级操作，只使�
 
 ## WSP-017｜会话检查、应用级模型配置与独立弹窗
 
-OPT-016：POST /api/workspaces/:id/sessions/:sessionId/context/clear，正文空或{}且无额外字段，要求同源、幂等键、有效lease、真实Workspace/当前身份归属、idle且无打开/删除/配置/运行或未决操作；返回200 {inspection:NativeContextInspection}，GET context同步canClear/clearUnavailableReason（共享DTO见02）。复用原Workspace请求journal，operation=clear-context，prepared记录workspace_request，完成写workspace_request_result settled；同键完成仅返回当前状态，未完成/失败结果不重发并报REQUEST_UNKNOWN，已有recover可核对或显式承认未知。清空占用running context锁至finally，清空期间禁止其他写动作。Pi行为与模型语义遵循01/03 OPT-016，只切所属原生空根分支，无SQL写入或新身份，不改变defaultProject、workspace配置、助手/持续参考，完整原树及导出保留。错误与独立接口一致，失败保留未决证据；成功context_changed推送。验收见05 OPT-016；tests/session-clear-context-api.test.cjs工作区两项HTTP API通过，覆盖短上下文清空/历史身份模型保留/冷恢复、入参及权限、幂等与并发/unknown。类型与差异检查通过，浏览器待验。
+OPT-016：POST /api/workspaces/:id/sessions/:sessionId/context/clear使用03共享入参、同源、有效key与lease以及归属/互斥校验；返回200 {inspection}。同键只在进程内复用Promise，失败直接报告原错误，不设置未知门禁。清空至finally占用context锁，直接调用Pi clearContext，完整旧树与身份保留，无SQL或应用操作日志写入；成功通知context_changed。
 
 状态：整体目标仍待按 05 §15 完整验收；型号失效恢复子项已实现并定向验证，证据见下，不宣称GAP-006整体闭合。v1.0.0 的历史交付状态不覆盖本需求。通用要求 UI-042～044、PCFG-001～003、PSES-014～016 按 05 验收，完整模型及 DTO 引用 02“会话检查与模型配置投影”“从节点创建独立会话与导出”、操作流程与错误引用 03 §10，页面投影只引用 04，不在本文复制配置优先级或完整 DTO。
 
 ### 归属与 Pi
 
-工作区模型设置同步支持03 PSES-019的可选thinkingLevel，返回共享思考等级DTO；同一switch-model journal摘要包含显式等级，互斥/恢复语义不变，只写所属Pi的thinking_level_change。定向验证tests/workspace-model-recovery.test.cjs新增HTTP等级透传、同键异等级冲突和非法值拒绝；实际Pi持久化/冷恢复与共享UI验证记录见05 PSES-019；不代表WSP-017其余功能已整体验收。
+工作区模型设置同步支持03 PSES-019的可选thinkingLevel，返回共享思考等级DTO；同一进程内switch-model请求摘要包含显式等级，互斥/恢复语义不变，只写所属Pi的thinking_level_change。定向验证tests/workspace-model-recovery.test.cjs新增HTTP等级透传、同键异等级冲突和非法值拒绝；实际Pi持久化/冷恢复与共享UI验证记录见05 PSES-019；不代表WSP-017其余功能已整体验收。
 
 工作区会话共享应用级配置来源，不从 WorkspaceProject.rootPath 或会话默认 cwd 查找模型与设置文件。settings 默认模型、完整模型参数、原生会话选择与容量的语义沿用通用规则，Workspace XML、原生工具及 cwd 不受模型切换改变。所有动作仅操作当前 workspace_sessions 的唯一 Pi 身份，不借独立项目 sessions 承载。
 
 派生时沿用 03 §10.2 的隔离 manager 与原始祖先路径校验；不能对源 Runtime 的 manager 直接调用 createBranchedSession。派生会话继续归源 workspace_id，default_project_id 保持原值，拥有新 id 和新 Pi sessionId/文件，继承选定节点祖先路径及该路径模型。工作区来源没有独立 Agent 引用，派生不添加 Agent 或项目 Session。源工作区配置、会话归属、原生身份和叶子均不变；新会话接下来按当前工作区结构体装配提示词。
 
-派生本身不新增表；退役所需结构变更见 §5。派生创建在一笔事务内只 INSERT workspace_sessions 新行，default_project_id 组合外键须同 Workspace，首次 native_ref_json 保存独立身份，purpose 沿用源值，时间为新值，创建键与载荷摘要按已有创建约束绑定到源 Session/entryId。SQL 失败回滚该插入，原生准备失败、提交后响应丢失及候选文件按 03 的证据与 unknown 规则处理，不删除来源或自动重发。新的请求 journal 独立绑定新身份，不复制源 journal 或未决请求；继承的原生旧记账节点仍保留原文，但来源 Session 的请求不作为新 Session 的待执行请求或新请求幂等凭据，恢复判定必须核验 Session 身份。
+派生本身不新增表；退役所需结构变更见 §5。派生创建在一笔事务内只 INSERT workspace_sessions 新行，default_project_id 组合外键须同 Workspace，首次 native_ref_json 保存独立身份，purpose 沿用源值，时间为新值，创建键与载荷摘要按已有创建约束绑定到源 Session/entryId。SQL失败回滚插入，保留已生成原生候选文件且直接报告错误；不删除来源或自动重发，不建立操作日志或人工恢复流程。继承的原生旧custom节点只按完整树展示。
 
 ### 型号失效恢复修复（WSP-017 模型子项）
 
-MCFG-003／MCFG-002：Workspace与通用规则一致，仅Pi当前分支无model_change的首次初始化使用当前默认；已有会话冷恢复、复用句柄、重连及派生沿用原生模型和思考等级，默认变化不覆盖。空闲打开／发送／压缩校验当前注册、enabledModels及认证，不可用时保留模型／历史、不回退默认；已有nativeRef核验完整后open返回status=unavailable恢复lease，显式切型号后继续。默认无效不影响已有可用型号；运行／压缩保留本轮快照，无新模型／表／迁移。验收与状态见05。MODEL-FAIL-001：共享Pi在可靠终结并落盘后报告已知模型请求失败，Workspace按既有journal failed收尾，不自动重发，不改变默认cwd/nativeRef/模型配置；真实unknown仍阻止配置写入。独立项目模型设置的针对性recover入口由04定义，不额外恢复Workspace的待核对分区。模型列表及切换同样按enabledModels过滤。GET models 仍返回当前原生选择、可用列表与来源；canSwitch 仅在有精确nativeRef、有效租约、无配置写入/打开/主请求/压缩/切换及未决journal时允许。没有原生身份的新会话仍需先成功初始化，不以模型恢复入口创建替代树。
+MCFG-003／MCFG-002：Workspace与通用规则一致，仅Pi当前分支无model_change的首次初始化使用当前默认；已有会话冷恢复、复用句柄、重连及派生沿用原生模型和思考等级，默认变化不覆盖。空闲打开／发送／压缩校验当前注册、enabledModels及认证，不可用时保留模型／历史、不回退默认；已有nativeRef核验完整后open返回status=unavailable恢复lease，显式切型号后继续。默认无效不影响已有可用型号；运行／压缩保留本轮快照，无新模型／表／迁移。验收与状态见05。MODEL-FAIL-001：共享Pi在可靠终结并落盘后报告已知模型请求失败，Workspace直接报告原错误并释放运行锁，不自动重发，不改变默认cwd/nativeRef/模型配置；错误不引入未知门禁。两类会话均不提供应用操作核对入口。模型列表及切换同样按enabledModels过滤。GET models 仍返回当前原生选择、可用列表与来源；canSwitch 仅在有精确nativeRef、有效租约、无配置写入/打开/主请求/压缩/切换时允许。没有原生身份的新会话仍需先成功初始化，不以模型恢复入口创建替代树。
 
-PUT model 的正文和输入校验引用03，使用 Idempotency-Key 和 x-session-lease-id；校验归属后在会话互斥内重新读取记录、journal与配置。沿用 WorkspaceRequestJournal 的准备/结果证据，data 可选 operation='switch-model' 区分消息键空间，hash包含本次操作和目标型号；同键异目标409，已完成键不再切换，prepared但没有结果时REQUEST_UNKNOWN，不能重放。冷恢复准备记录通过精确nativeRef写sidecar，不需先创建AgentSession。Pi确认setModel及原生文件持久化后追加settled结果，已确认无副作用的配置/认证错误追加failed；不能确认时保留未决证据。写SQL、改默认设置、自动重试旧消息和改变原生身份均禁止。
+PUT model的正文、归属、租约及输入校验沿用03。操作在本会话互斥内进行，当前进程同键同载荷复用Promise、异载荷409；失败直接返回原错误，保留实际原生模型，不引入未知门禁或重发。只持久化Pi原生模型/思考等级，不写应用日志或SQL副本。
 
 设置投影复用模型选择组件，显示失效的当前型号和可用选项，必须用户点击应用；成功刷新树/会话并重新打开订阅，错误保留选择及服务端门禁。此修复只验收模型子项，不代表GAP-006、派生/导出或WSP-017全部完成。旧进程缓存尚无模型恢复方法时，模型入口返回SERVICE_RESTART_REQUIRED/503，要求用户重启应用以加载修复，不在热更新中替换旧运行协调器。
 
-模型子项验收：tests/workspace-model-recovery.test.cjs覆盖HTTP归属、恢复租约、严格输入、幂等/冲突、互斥、无SQL身份变更、重启unknown不重放、冷journal承认及新键恢复；tests/workspace-request-journal.test.cjs覆盖耐久sidecar与损坏拒绝；tests/pi-session-fork-export.test.cjs使用实际SDK和临时模型配置，覆盖缺失供应商冷恢复、列表只读、只追加显式型号、身份/原字节不变及容量；tests/session-model-settings.test.cjs覆盖共享模型选择的显式应用、不可用项和离开后的晚响应；tests/session-auxiliary-dialog.test.cjs复验现有弹窗投影。五个文件共12项通过，npm run typecheck与git diff --check通过。没有真实模型请求、用户配置/原生历史写入或服务启停；真实浏览器及真实认证仍未验收。
+模型子项本轮使用tests/workspace-model-recovery.test.cjs验证HTTP归属/租约/输入/等级、进程内去重、失败后新键与删除等待；旧日志恢复验收退役。最终结果见本轮完成记录。
 
 ### API 映射
 
@@ -371,39 +385,39 @@ S=/api/workspaces/:id/sessions/:sid。每个入口先校验真实调用方许可
 | 方法/路径 | 工作区专属边界 |
 | --- | --- |
 | GET S/messages | 复用本工作区会话完整树，标题点击仅客户端正文定位 |
-| GET S/models；PUT S/model | 输入与行为引用 03，SessionModelView 引用 02；PUT 要求有效本会话 lease，核验 Workspace 可用、本会话 idle 且 journal 无 unknown；仅 Pi 原生模型变化，不写工作区配置、SQL 模型副本或默认项目 |
-| POST S/fork | entryId 与 Idempotency-Key 沿用通用契约，源节点属于本树；本会话无运行/压缩/unknown，且 Workspace 无配置写入；事务按本节的工作区会话表完成，返回 201 安全 WorkspaceSessionDTO |
-| GET S/export?format=…&scope=… | 同本工作区会话读取许可，参数、下载与范围沿用通用契约；只读原生快照，不包含独立请求 journal 作为对话，不调用模型 |
+| GET S/models；PUT S/model | 输入与行为引用 03，SessionModelView 引用 02；PUT 要求有效本会话 lease，核验 Workspace 可用、本会话 idle ；仅 Pi 原生模型变化，不写工作区配置、SQL 模型副本或默认项目 |
+| POST S/fork | entryId 与 Idempotency-Key 沿用通用契约，源节点属于本树；本会话无运行/压缩，且 Workspace 无配置写入；事务按本节的工作区会话表完成，返回 201 安全 WorkspaceSessionDTO |
+| GET S/export?format=…&scope=… | 同本工作区会话读取许可，参数、下载与范围沿用通用契约；只读原生快照，不调用模型 |
 
-许可与恢复检查由服务端执行，归属不符 NOT_FOUND/404；删除按DEL-001优先执行，不因忙碌或journal拒绝。其余修改操作忙碌 SESSION_BUSY/409，未决/不可读 journal 为 REQUEST_UNKNOWN/409；只读树和导出不因 journal 未决或不可读自动拒绝，仍须验证原生历史与一致快照；其他错误沿用 03。WorkspaceSessionDTO.allowedActions 按 02 的共享动作定义扩展，许可由本范围记录与 journal 派生。模型切换、派生和导出不能读取其他工作区或独立项目的 Session。工作区配置更新、删除、发送、打开与派生/模型切换沿用同一互斥协调器，不能用界面禁用代替服务端门禁。
+许可与恢复检查由服务端执行，归属不符 NOT_FOUND/404；删除按DEL-001优先执行，不因忙碌拒绝。其余修改操作忙碌 SESSION_BUSY/409，只读树和导出不读取应用日志，仍须验证原生历史与一致快照；其他错误沿用 03。WorkspaceSessionDTO.allowedActions 按 02 的共享动作定义扩展，许可由本范围记录与进程运行活动派生。模型切换、派生和导出不能读取其他工作区或独立项目的 Session。工作区配置更新、删除、发送、打开与派生/模型切换沿用同一互斥协调器，不能用界面禁用代替服务端门禁。
 
 ### 验收
 
-两种会话使用相同等高非模态文件/会话检查浮窗和左侧任意单击主动关闭逻辑；所有全树标题、节点定位、设置状态、模型选择、压缩、派生与导出以本范围 API 投影。临时工作区验证配置来源与 cwd 无关、模型完整参数与上下文窗口生效、跨工作区拒绝、独立派生身份与单行事务、事务回滚、请求 journal 身份隔离与 unknown、全树/分支下载，以及左侧按钮与会话切换丢弃旧弹窗响应。文档一致性检查通过不代表实现或测试通过，完成状态须以实际定向验收证据更新。
+两种会话使用相同等高非模态文件/会话检查浮窗和左侧任意单击主动关闭逻辑；所有全树标题、节点定位、设置状态、模型选择、压缩、派生与导出以本范围 API 投影。临时工作区验证配置来源与 cwd 无关、模型完整参数与上下文窗口生效、跨工作区拒绝、独立派生身份与单行事务、事务回滚、无日志副作用与失败后的新意图、全树/分支下载，以及左侧按钮与会话切换丢弃旧弹窗响应。文档一致性检查通过不代表实现或测试通过，完成状态须以实际定向验收证据更新。
 
 ## WSP-018｜删除工作区会话的应用记忆依赖
 
-状态：目标已定，目标 Schema 及共享 DTO 待按 05 §15 补齐，未实现验收。本轮只整改文档，不修改运行代码或用户库。通用 SREM-001～003 引用 05；工作区专属要求是 Session/DTO/创建/删除/派生不再持有记忆绑定，删除全部本范围记忆/总结 API、后台任务与轮询，名称只用 purpose。目标创建和删除仅写 workspace_sessions；旧库必须按 §5 显式处理约束后才允许目标写入。退役路径 404，旧字段不继续接收；Pi 身份、完整树、模型选择、压缩、订阅和请求 journal 保留。定向验收须覆盖跨工作区归属、幂等、unknown、旧库门禁，以及回答结束不再启动独立总结。
+状态：目标已定，目标 Schema 及共享 DTO 待按 05 §15 补齐，未实现验收。本轮只整改文档，不修改运行代码或用户库。通用 SREM-001～003 引用 05；工作区专属要求是 Session/DTO/创建/删除/派生不再持有记忆绑定，删除全部本范围记忆/总结 API、后台任务与轮询，名称只用 purpose。目标创建和删除仅写 workspace_sessions；旧库必须按 §5 显式处理约束后才允许目标写入。退役路径 404，旧字段不继续接收；Pi 身份、完整树、模型选择、压缩、订阅保留；请求日志已整体退役。定向验收须覆盖跨工作区归属、幂等、unknown、旧库门禁，以及回答结束不再启动独立总结。
 
 ## SEARCH-002｜工作区工具搜索
 
-工作区POST S/messages同步接受toolSearch?:boolean（默认false），消息哈希仅在true时增加toolSearch。引用03 SEARCH-002的配置预检、错误、工具参数（SEARCH-003单一必填input及旧格式归一化）、Bing和本机网页读取、代理、限额和生命周期；与webSearch独立校验。沿用工作区归属、cwd、journal和共享输入框，不新增表/会话或替换原生四个编程工具；搜索工具只在本轮显式开启后可用。状态：已整改为单一web_fetch（无URL时访问Bing），定向验证与限制见05 SEARCH-002；真实Bing/Ubuntu出网与浏览器待验。
+工作区POST S/messages同步接受toolSearch?:boolean（默认false），消息哈希仅在true时增加toolSearch。引用03 SEARCH-002的配置预检、错误、工具参数（SEARCH-003单一必填input及旧格式归一化）、Bing和本机网页读取、代理、限额和生命周期；与webSearch独立校验。沿用工作区归属、cwd和共享输入框，不新增表/会话或替换原生四个编程工具；搜索工具只在本轮显式开启后可用。状态：已整改为单一web_fetch（无URL时访问Bing），定向验证与限制见05 SEARCH-002；真实Bing/Ubuntu出网与浏览器待验。
 
 ## SEARCH-001｜工作区服务端搜索
 
 SEARCH-005：工作区复用03实时事件契约及共享页面投影，不新增持久记录。
 
-工作区POST S/messages同步接受webSearch:boolean（默认false），共享03 SEARCH-001的协议校验、错误、请求扩展、原生回答及输入框投影；模型内置搜索不再写server_web_search custom节点，SDK未保留的搜索调用及来源元数据不另存，历史节点只读保留；支持OpenAI Responses和Google GenerateContent/Vertex，Workspace不另建协议适配器。校验在workspace_request准备前完成；true进入原body摘要，false/省略沿用旧摘要。工作区归属、默认cwd、项目集合、原生身份与既有journal不变。不新增Bot或搜索服务表。状态：已实现，定向验证与实际限制见05 SEARCH-001；真实模型和浏览器待验。
+工作区POST S/messages同步接受webSearch:boolean（默认false），共享03 SEARCH-001的协议校验、错误、请求扩展、原生回答及输入框投影；模型内置搜索不再写server_web_search custom节点，SDK未保留的搜索调用及来源元数据不另存，历史节点只读保留；支持OpenAI Responses和Google GenerateContent/Vertex，Workspace不另建协议适配器。校验在调用prompt前完成；true进入原body摘要，false/省略沿用旧摘要。工作区归属、默认cwd、项目集合、原生身份保持不变，不写操作日志。不新增Bot或搜索服务表。状态：已实现，定向验证与实际限制见05 SEARCH-001；真实模型和浏览器待验。
 
 ## WSP-020｜运行中纠正
 
 同步PSES-029文字输入、Pi队列时序、终态清除与共享Composer投影；POST S/steer，输入{content}，返回202 {data:{accepted:true,sessionId,delivery:"steer"}}，要求所属Workspace/Session、有效lease及Idempotency-Key。不接受附件/搜索，不调用prompt，不新建身份或写SQL。活动主请求允许纠正，配置中/压缩/删除SESSION_BUSY，空闲/停止中SESSION_NOT_RUNNING，不绕过其他未知请求。
 
-WorkspaceRequestJournal的operation增加steer，按operation+key隔离；workspace_request准备，成功以workspace_request_result(outcome=queued)确认接收，只存摘要。并发同键共用结果、异载荷冲突；未决非活动证据为unknown，不自动重发。queued仅证明接收，未消费内容可随停止/失败/退出丢弃，不构造持久队列。验收同PSES-029并增加跨Workspace归属；代码已接入，tests/session-steer-api.test.cjs的HTTP归属/租约、并发幂等、unknown、删除等待及SSE重连队列验证通过，联合回归及限制见05 PSES-029。浏览器与真实Pi队列消费/清除待验证，不标记整体验收完成。不新增SQL或迁移。
+steer直接调用同一Pi句柄；当前进程按Session、操作及key保存摘要与Promise，并发/重复同键复用结果、异载荷冲突；失败直接报告，不阻塞其他新键。queued仅证明接收，消费与队列清理由Pi处理；无日志、SQL或额外原生custom写入。验收覆盖HTTP归属/租约、去重、失败后新键和删除等待。
 
 ## CTX-001｜Session持续参考文件
 
-Workspace采用02/03/04/05的CTX-001模型/API/投影，归属WorkspaceSession。按当前WorkspaceProject核验来源后保存快照；替代新选择仅传路径，保留旧历史。显式context files，不隐式加载；写入受运行/打开/关闭/配置/unknown门禁保护。
+Workspace采用02/03/04/05的CTX-001模型/API/投影，归属WorkspaceSession。按当前WorkspaceProject核验来源后保存快照；替代新选择仅传路径，保留旧历史。显式context files，不隐式加载；写入受运行/打开/关闭/配置门禁保护。
 
 WAGENT-010中的双模式助手与规则归属已由ASSIST-011取代；逐项目Pi读取技能能力由项目规则生成API复用。
 
@@ -411,7 +425,7 @@ WAGENT-010中的双模式助手与规则归属已由ASSIST-011取代；逐项目
 
 工作区默认无助手时仍使用Pi默认及固定workspace XML。来源及逐项目生成流程见WAGENT-010。generated每个项目拥有独立AGENTS.md，运行时按项目ID填入对应project/rules；没有生成规则的项目省略规则节点，不能把工作区自身作为项目生成来源。custom工作区仅有工作区自身一份AGENTS.md，完整替换默认系统提示词，仍保留应用的固定工作区定位结构。版本文件保存在agents目录，不覆盖各项目仓库的AGENTS.md。工作区级助手不能用于独立项目，项目级助手可供工作区引用；工作区项目被移除后拒绝采用相关助手并要求显式更新。历史workspaceRules只读兼容，不允许新建或继续生成。
 
-S/assistant使用类型化文件保存精确版本引用，不修改workspace_sessions SQL。配置受本服务运行/打开/关闭/unknown/删除门禁保护；事件通知刷新，下一轮使用、运行中固定。删除会话后原生历史/助手版本及选择文件保留。验收与状态统一按05 AGENT-002；共享02 AGENT-004的agents保存目录及旧目录读取兼容，无历史迁移授权。
+S/assistant使用类型化文件保存精确版本引用，不修改workspace_sessions SQL。配置受本服务运行/打开/关闭/删除门禁保护；事件通知刷新，下一轮使用、运行中固定。删除会话后原生历史/助手版本及选择文件保留。验收与状态统一按05 AGENT-002；共享02 AGENT-004的agents保存目录及旧目录读取兼容，无历史迁移授权。
 
 
 AGENT-003：工作区来源生成复用通用03的生成技能API与04的选择投影，技能可选，不选时模型直接调查项目；所选技能指导各项目独立规则整理；自动修订可按意见同时调整多段，未涉及项目规则保持原文，服务端拒绝越界项目，不扩大projectIds分析范围，不改变固定workspace XML、会话技能、Pi权限或版本模型。

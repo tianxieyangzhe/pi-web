@@ -6,6 +6,5 @@ export interface SessionToolsRuntimePort {
   switchModel(input: SessionRuntimeInput, identity: import('@/domain/session-tools').SessionModelSelection): Promise<SessionModelView>;
   fork(input: SessionRuntimeInput, entryId:string, directory:string): Promise<JsonObject>;
   export(input: SessionRuntimeInput, format:'html'|'jsonl', scope:'tree'|'branch'): Promise<string>;
-  operationEvidence(input:SessionRuntimeInput): JsonObject;
   validateForkCandidate(input:SessionRuntimeInput,candidate:JsonObject,entryId:string):JsonObject;
 }

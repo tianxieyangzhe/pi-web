@@ -23,7 +23,7 @@ import { ContextPanel } from './inspector/context-panel';
 import { useWorkspaceState } from './use-workspace-state';
 import { useProjectSession } from './conversation/project-session/use-project-session';
 import { useProjectSessionNavigation } from './sidebar/use-project-session-navigation';
-import { restoreSessionSelection, saveSessionSelection, selectedProjectId, type WorkspaceSelection } from './sidebar/workspace-selection';
+import { selectedProjectId, type WorkspaceSelection } from './sidebar/workspace-selection';
 import { api } from '../api/client';
 import { resolveFileLink } from './conversation/file-link';
 import { LocalImageLoader } from './conversation/ai-elements/response-image';
@@ -43,10 +43,27 @@ export function Workspace() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [imagesOpen,setImagesOpen]=useState(false);
   const [imageWorkbenchKey,setImageWorkbenchKey]=useState(0);
-  const userId = identity?.user?.id;
-  const [selection,setSelection]=useState(() => restoreSessionSelection(userId));
-  const restoredSelection = useRef(selection);
-  useEffect(() => saveSessionSelection(userId, selection), [userId, selection]);
+  const [selection,setSelection]=useState<WorkspaceSelection|null>(null);
+  const defaultSelectionSettled=useRef(false);
+  const recentPreparation=useRef<Promise<Project>|null>(null);
+  const recent=state.projects.find(item=>item.isRecent);
+  async function ensureRecent(){
+    if(recent)return recent;
+    if(identity?.user?.name!=='admin')throw new Error('请联系管理员分配日常项目');
+    if(!recentPreparation.current)recentPreparation.current=(async()=>{
+      const response=await fetch('/api/recent-project',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});
+      const payload=await response.json();if(!response.ok)throw new Error(payload.error?.message??'无法准备最近会话');
+      await state.reload();return payload.data as Project;
+    })().finally(()=>{recentPreparation.current=null;});
+    return recentPreparation.current;
+  }
+  useEffect(()=>{
+    if(defaultSelectionSettled.current||state.loading||state.error||selection)return;
+    let active=true;
+    if(recent){defaultSelectionSettled.current=true;setSelection({kind:'project',projectId:recent.id});}
+    else if(identity?.user?.name==='admin')void ensureRecent().then(value=>{if(active&&!defaultSelectionSettled.current&&!selectionRef.current){defaultSelectionSettled.current=true;setSelection({kind:'project',projectId:value.id});}}).catch(cause=>{if(active)state.setError(cause instanceof Error?cause.message:'无法准备最近会话');});
+    return()=>{active=false;};
+  },[state.loading,state.error,recent?.id,selection,identity?.user?.name]);
   const [scrollRevision,setScrollRevision]=useState(0);
   const selectionRef=useRef(selection);selectionRef.current=selection;
   const deleting=useRef(false),sessionLoadVersions=useRef(new Map<string,number>());
@@ -62,11 +79,11 @@ export function Workspace() {
   const [previewLocation,setPreviewLocation]=useState<{fileBase:string;name:string;rootPath:string;line?:number;personal:boolean;projectId?:string}|null>(null);
   const creating=useRef(false),editorVersion=useRef(0);
   const settingsVersion=editorVersion.current;
-  const restoredProjectId = selection === restoredSelection.current ? selectedProjectId(selection) : null;
-  const navigation=useProjectSessionNavigation(state.projects.find(item => item.id === restoredProjectId)?.id);
+  const navigation=useProjectSessionNavigation();
   const [workspaces,setWorkspaces]=useState<WorkspaceRecord[]>([]),[workspaceSessions,setWorkspaceSessions]=useState<Record<string,WorkspaceSessionDTO[]>>({}),[workspaceError,setWorkspaceError]=useState('');
   const [workspaceEditor,setWorkspaceEditor]=useState<WorkspaceRecord|'new'|null>(null),[newSessionWorkspace,setNewSessionWorkspace]=useState<WorkspaceRecord|null>(null),[defaultProject,setDefaultProject]=useState(''),[creatingWorkspaceSession,setCreatingWorkspaceSession]=useState(false),[sessionError,setSessionError]=useState('');
   const activity=useNavigationActivity(state.projects.map(item=>item.id),workspaces.map(item=>item.id));
+  useEffect(()=>{if(!recent)return;return subscribeApplicationResource<import('../domain/models').Session[]>(`/api/projects/${recent.id}/sessions`,value=>navigation.updateProjectSessions(recent.id,value),message=>state.setError(message));},[recent?.id,navigation.updateProjectSessions]);
   const loadWorkspaces=useCallback(async()=>{try{setWorkspaces(await workspaceApi.list());setWorkspaceError('');}catch(cause){setWorkspaceError(cause instanceof Error?cause.message:'无法加载工作区');}},[]);
   const loadSessions=useCallback(async(id:string)=>{const version=(sessionLoadVersions.current.get(id)??0)+1;sessionLoadVersions.current.set(id,version);const sessions=await workspaceApi.sessions(id);if(sessionLoadVersions.current.get(id)===version)setWorkspaceSessions(current=>({...current,[id]:sessions}));},[]);
   useEffect(()=>{setWorkspaces(state.workspaces);},[state.workspaces]);
@@ -78,25 +95,12 @@ export function Workspace() {
   useEffect(()=>{if(project&&projectSession.loadedProjectId===project.id)navigation.updateProjectSessions(project.id,projectSession.sessions);},[project,projectSession.loadedProjectId,projectSession.sessions,navigation.updateProjectSessions]);
   const selectedWorkspaceSessions=selectedWorkspaceId?workspaceSessions[selectedWorkspaceId]:undefined;
   const workspaceSession=selectedWorkspaceSessions?.find(item=>item.id===selection?.sessionId);
-  useEffect(() => {
-    if (!selection?.sessionId || selection !== restoredSelection.current) return;
-    const granted = selection.kind === 'project'
-      ? state.projects.some(item => item.id === selection.projectId)
-      : state.workspaces.some(item => item.id === selection.workspaceId);
-    if (!granted && !state.loading && !state.error) {
-      setSelection(current => current === selection ? null : current);
-    } else if (selection.kind === 'project' && projectSession.loadedProjectId === selection.projectId && !projectSession.sessions.some(item => item.id === selection.sessionId)) {
-      setSelection(current => current === selection ? {kind: 'project', projectId: selection.projectId} : current);
-    } else if (selection.kind === 'workspace' && selectedWorkspaceSessions && !workspaceSession) {
-      setSelection(current => current === selection ? {kind: 'workspace', workspaceId: selection.workspaceId} : current);
-    }
-  }, [selection, state.projects, state.workspaces, state.loading, state.error, projectSession.loadedProjectId, projectSession.sessions, selectedWorkspaceSessions, workspaceSession]);
   useEffect(()=>{closeAuxiliary();setInspectionEntryId(null);},[project?.id,projectSession.sessionId,workspaceSession?.id]);
   function closeAuxiliary(){previewRequest.current++;setPreviewLocation(null);setPanelOpen(false);setWorkspaceInspectionOpen(false);setWorkspaceFilesOpen(false);setWorkspaceChangesOpen(false);setFilePreview(null);}
-  function closeDisplays(){setSettingsOpen(false);setUsersOpen(false);setImagesOpen(false);editorVersion.current++;closeAuxiliary();setResourceKind(null);setResourceId(null);setProjectEditor(null);setCreateProjectSessionOpen(false);setRolesOpen(false);setRoleTarget(null);setWorkspaceEditor(null);setNewSessionWorkspace(null);}
+  function closeDisplays(){defaultSelectionSettled.current=true;setSettingsOpen(false);setUsersOpen(false);setImagesOpen(false);editorVersion.current++;closeAuxiliary();setResourceKind(null);setResourceId(null);setProjectEditor(null);setCreateProjectSessionOpen(false);setRolesOpen(false);setRoleTarget(null);setWorkspaceEditor(null);setNewSessionWorkspace(null);}
   function select(next:WorkspaceSelection,afterDeletion=false){if(deleting.current&&!afterDeletion)return;closeDisplays();setInspectionEntryId(null);if(next.sessionId)setScrollRevision(value=>value+1);setSelection(next);}
   function openResource(kind:ResourceKind,id?:string){closeDisplays();if(kind==='agent'){setRolesOpen(true);return;}setResourceKind(kind);setResourceId(id??null);if(kind==='project')setProjectEditor(state.projects.find(item=>item.id===id)??null);if(kind==='mcp')setPanelOpen(true);}
-  async function createProjectSession(id:string,body:Record<string,unknown>={}){if(creating.current)return;creating.current=true;setCreatingProjectId(id);try{const session=await navigation.createProjectSession(id,body);select({kind:'project',projectId:id,sessionId:session.id});}catch(cause){state.setError(cause instanceof Error?cause.message:'无法创建会话');}finally{creating.current=false;setCreatingProjectId(null);}}
+  async function createProjectSession(target:string|(()=>Promise<string>),body:Record<string,unknown>={}){if(creating.current)return;creating.current=true;setCreatingProjectId(typeof target==='string'?target:'recent');try{const id=typeof target==='string'?target:await target();setCreatingProjectId(id);const session=await navigation.createProjectSession(id,body);select({kind:'project',projectId:id,sessionId:session.id});}catch(cause){state.setError(cause instanceof Error?cause.message:'无法创建会话');}finally{creating.current=false;setCreatingProjectId(null);}}
   function openWorkspaceSession(value:WorkspaceRecord){closeDisplays();setNewSessionWorkspace(value);setDefaultProject(value.defaultProjectId);setSessionError('');}
   async function createWorkspaceSession(){if(!newSessionWorkspace||creatingWorkspaceSession)return;setCreatingWorkspaceSession(true);try{const value=await workspaceApi.createSession(newSessionWorkspace.id,defaultProject);await loadSessions(newSessionWorkspace.id);select({kind:'workspace',workspaceId:newSessionWorkspace.id,sessionId:value.id});}catch(cause){setSessionError(cause instanceof Error?cause.message:'无法创建会话');}finally{setCreatingWorkspaceSession(false);}}
   const workspaceId = workspace?.id;
@@ -111,13 +115,14 @@ export function Workspace() {
       const sessionFile = target.source === 'session';
       const personalTarget = guest && sessionFile ? await userFilesApi.resolve(target.path) : null;
       if (personalTarget?.type === 'directory') throw new Error('请在文件检查的“我的文件”中打开此目录');
-      if (sessionFile && !personalTarget && !activeSessionId) throw new Error('请先选择文件所属会话');
-      const fileBase = personalTarget ? userFilesBase : sessionFile
+      const hostFile = !guest && sessionFile;
+      if (sessionFile && !hostFile && !personalTarget && !activeSessionId) throw new Error('请先选择文件所属会话');
+      const fileBase = hostFile ? '/api/files' : personalTarget ? userFilesBase : sessionFile
         ? (workspaceId ? `/api/workspaces/${workspaceId}/sessions/${activeSessionId}/files` : `/api/projects/${owner.id}/sessions/${activeSessionId}/files`)
         : (workspaceId ? `/api/workspaces/${workspaceId}/projects/${owner.id}/files` : `/api/projects/${owner.id}/files`);
       return {
         path: personalTarget?.path ?? target.path,
-        fileBase, name: personalTarget ? '我的文件' : sessionFile ? '会话文件' : owner.name,
+        fileBase, name: hostFile ? '本地文件' : personalTarget ? '我的文件' : sessionFile ? '会话文件' : owner.name,
         rootPath: sessionFile ? '' : owner.rootPath, line: target.line, personal: !!personalTarget, projectId: sessionFile ? undefined : owner.id,
       };
   }, [activeSessionId, defaultProjectId, guest, project, workspaceId, workspaceProjects]);
@@ -131,7 +136,8 @@ export function Workspace() {
       if(response.status===401)throw new Error(message);
       return {location,query,preview:{path,content:'',size:null,format:'binary',notice:message} as FilePreview};
     }
-    return { location, query, preview: body.data as FilePreview };
+    const preview = body.data as FilePreview;
+    return { location, query, preview: location.fileBase === '/api/files' ? {...preview,path} : preview };
   }, [locateFileLink]);
   const loadLocalImage = useCallback(async (href: string, signal: AbortSignal) => {
     const { location, query, preview } = await readLinkPreview(href, signal);
@@ -175,17 +181,17 @@ export function Workspace() {
     const base=previewLocation.fileBase;
     return {list:(path:string)=>api.listFileScope(base,path),read:(path:string)=>api.readFileScope(base,path)};
   },[previewLocation?.fileBase,previewLocation?.projectId,previewLocation?.personal]);
-  function renderLinkPreview(session:Pick<ConversationController,'ready'|'running'|'compacting'|'stopping'|'leaseId'|'contextFiles'|'addContextFiles'>){
+  function renderLinkPreview(session:Pick<ConversationController,'ready'|'running'|'compacting'|'stopping'|'leaseId'|'contextFiles'|'addContextFiles'|'operationPending'>){
     if(!filePreview||!previewLocation)return null;
     const preview=filePreview,location=previewLocation,projectId=location.projectId;
     const close=()=>{previewRequest.current++;setFilePreview(null);setPreviewLocation(null);};
     const directory=preview.path.replace(/\\/g,'/').split('/').slice(0,-1).join('/');
     const showDirectory=(previewBrowsing||preview.format==='binary')&&!!previewFileApi;
-    return <AuxiliaryDialog resizable title="文件" onClose={close}><div className="flex h-full min-h-0 flex-col md:flex-row">{showDirectory&&<div className={previewBrowsing?"min-h-0 w-full flex-1 overflow-hidden":"h-1/3 min-h-24 overflow-auto border-b border-slate-200 md:h-full md:w-[280px] md:min-w-0 md:shrink-0 md:border-r md:border-b-0"}><FileBrowser key={`${location.fileBase}:${directory}`} initialPath={directory} selectedPath={preview.path} projectId={projectId??''} projectName={location.name} rootPath={location.rootPath} personal={location.personal} fileApi={previewFileApi} onOpenFile={next=>{setPreviewBrowsing(false);setFilePreview(next);setPreviewLocation({...location,line:undefined});}}/></div>}{!previewBrowsing&&<div className="min-h-0 min-w-0 flex-1"><FilePreviewPane onBack={previewFileApi?()=>setPreviewBrowsing(true):undefined} onPreviewUnavailable={message=>setFilePreview(current=>current===preview?{...preview,format:'binary',notice:message}:current)} key={`${location.fileBase}:${preview.path}`} fileBase={location.fileBase} personal={location.personal} onSetReference={projectId?()=>session.addContextFiles([{projectId,path:preview.path}]):undefined} referenceDisabled={!session.ready||session.running||session.compacting||session.stopping||!session.leaseId} referenced={session.contextFiles.some(file=>file.projectId===projectId&&file.path===preview.path)} loadPdf={signal=>readFileBlob(`${location.fileBase}/download?path=${encodeURIComponent(preview.path)}`,signal)} onDownload={()=>downloadFile(`${location.fileBase}/download?path=${encodeURIComponent(preview.path)}`,preview.path)} projectName={location.name} rootPath={location.rootPath} line={location.line} preview={preview} onClose={close}/></div>}</div></AuxiliaryDialog>;
+    return <AuxiliaryDialog resizable title="文件" onClose={close}><div className="flex h-full min-h-0 flex-col md:flex-row">{showDirectory&&<div className={previewBrowsing?"min-h-0 w-full flex-1 overflow-hidden":"h-1/3 min-h-24 overflow-auto border-b border-slate-200 md:h-full md:w-[280px] md:min-w-0 md:shrink-0 md:border-r md:border-b-0"}><FileBrowser key={`${location.fileBase}:${directory}`} initialPath={directory} selectedPath={preview.path} projectId={projectId??''} projectName={location.name} rootPath={location.rootPath} personal={location.personal} fileApi={previewFileApi} onOpenFile={next=>{setPreviewBrowsing(false);setFilePreview(next);setPreviewLocation({...location,line:undefined});}}/></div>}{!previewBrowsing&&<div className="min-h-0 min-w-0 flex-1"><FilePreviewPane onBack={previewFileApi?()=>setPreviewBrowsing(true):undefined} onPreviewUnavailable={message=>setFilePreview(current=>current===preview?{...preview,format:'binary',notice:message}:current)} key={`${location.fileBase}:${preview.path}`} fileBase={location.fileBase} personal={location.personal} onSetReference={projectId?()=>session.addContextFiles([{projectId,path:preview.path}]):undefined} referenceDisabled={session.operationPending||!session.ready||session.running||session.compacting||session.stopping||!session.leaseId} referenced={session.contextFiles.some(file=>file.projectId===projectId&&file.path===preview.path)} loadPdf={signal=>readFileBlob(`${location.fileBase}/download?path=${encodeURIComponent(preview.path)}`,signal)} onDownload={()=>downloadFile(`${location.fileBase}/download?path=${encodeURIComponent(preview.path)}`,preview.path)} projectName={location.name} rootPath={location.rootPath} line={location.line} preview={preview} onClose={close}/></div>}</div></AuxiliaryDialog>;
   }
   const blockDuringDeletion=(event:import('react').SyntheticEvent)=>{if(deleting.current){event.preventDefault();event.stopPropagation();}};
   return <><HoverHints/><div inert={deletingSessionId!==null} aria-busy={deletingSessionId!==null} onClickCapture={blockDuringDeletion} onKeyDownCapture={blockDuringDeletion} onSubmitCapture={blockDuringDeletion} className={`app-shell${collapsed?' app-shell--project-nav-collapsed':''}${roleTarget||rolesOpen||usersOpen?' app-shell--agent-editor':''}`}>
-    <div className="contents" onClickCapture={closeAuxiliary}><ProjectNavigation settingsSelected={settingsOpen} onSettings={identity?.user?.name === 'admin' ? () => {closeDisplays();setSettingsOpen(true);} : undefined} usersSelected={usersOpen} onUsers={identity?.permissions.canManageUsers?()=>{closeDisplays();setUsersOpen(true);}:undefined} onImages={()=>{closeDisplays();setSelection(null);setImageWorkbenchKey(key=>key+1);setImagesOpen(true);}} activity={activity} deletingSessionId={deletingSessionId} onDeleteSession={(ownerId,id,label)=>void deleteSession('project',ownerId,id,label)} projects={state.projects} selection={selection} navigation={navigation} creatingSessionProjectId={creatingProjectId} onNewProject={()=>openResource('project')} onNewProjectSession={()=>{closeDisplays();setCreateProjectSessionOpen(true);}} workspaceNavigation={<WorkspaceNavigation activity={activity} deletingSessionId={deletingSessionId} onDeleteSession={(ownerId,session)=>void deleteSession('workspace',ownerId,session.id,session.purpose.trim()||'新会话')} workspaces={workspaces} sessions={workspaceSessions} selectedWorkspaceId={selection?.kind==='workspace'?selection.workspaceId:undefined} selectedSessionId={selection?.kind==='workspace'?selection.sessionId:undefined} error={workspaceError} onRetry={()=>void loadWorkspaces()} onCreate={()=>{closeDisplays();setWorkspaceEditor('new');}} onSelect={id=>select({kind:'workspace',workspaceId:id})} onSession={(id,session)=>select({kind:'workspace',workspaceId:id,sessionId:session.id})} onNewSession={openWorkspaceSession} onEdit={value=>{closeDisplays();setWorkspaceEditor(value);}}/>} onCreateSession={id=>void createProjectSession(id)} onSessionSelect={(projectId,sessionId)=>select({kind:'project',projectId,sessionId})} onEditProject={id=>openResource('project',id)} onOpenResource={kind=>openResource(kind)}/></div>
+    <div className="contents" onClickCapture={closeAuxiliary}><ProjectNavigation settingsSelected={settingsOpen} onSettings={identity?.user?.name === 'admin' ? () => {closeDisplays();setSettingsOpen(true);} : undefined} usersSelected={usersOpen} onUsers={identity?.permissions.canManageUsers?()=>{closeDisplays();setUsersOpen(true);}:undefined} onImages={()=>{closeDisplays();setSelection(null);setImageWorkbenchKey(key=>key+1);setImagesOpen(true);}} activity={activity} deletingSessionId={deletingSessionId} onDeleteSession={(ownerId,id,label)=>void deleteSession('project',ownerId,id,label)} projects={state.projects} selection={selection} navigation={navigation} creatingSessionProjectId={creatingProjectId} onNewProject={()=>openResource('project')} onNewSession={()=>{closeDisplays();void createProjectSession(async()=>(await ensureRecent()).id);}} onNewScopedSession={()=>{closeDisplays();setCreateProjectSessionOpen(true);}} workspaceNavigation={<WorkspaceNavigation activity={activity} deletingSessionId={deletingSessionId} onDeleteSession={(ownerId,session)=>void deleteSession('workspace',ownerId,session.id,session.purpose.trim()||'新会话')} workspaces={workspaces} sessions={workspaceSessions} selectedWorkspaceId={selection?.kind==='workspace'?selection.workspaceId:undefined} selectedSessionId={selection?.kind==='workspace'?selection.sessionId:undefined} error={workspaceError} onRetry={()=>void loadWorkspaces()} onCreate={()=>{closeDisplays();setWorkspaceEditor('new');}} onSelect={id=>select({kind:'workspace',workspaceId:id})} onSession={(id,session)=>select({kind:'workspace',workspaceId:id,sessionId:session.id})} onNewSession={openWorkspaceSession} onEdit={value=>{closeDisplays();setWorkspaceEditor(value);}}/>} onCreateSession={id=>void createProjectSession(id)} onSessionSelect={(projectId,sessionId)=>select({kind:'project',projectId,sessionId})} onEditProject={id=>openResource('project',id)} onOpenResource={kind=>openResource(kind)}/></div>
     {usersOpen&&identity?.permissions.canManageUsers&&<UserManagement projects={state.projects} workspaces={workspaces}/>}
     {roleTarget&&<RoleEditor key={roleTarget.resource?.id??'new'} target={roleTarget} projects={state.projects} workspaces={workspaces} onClose={()=>{setRoleTarget(null);setRolesOpen(true);}} onSaved={async()=>{await state.reload();setRoleTarget(null);setRolesOpen(true);}}/>}
     <section className="main-column"><div className="main-toolbar"><div className="main-toolbar__leading"><Button variant="ghost" size="icon" className="project-nav-toggle" type="button" aria-label={collapsed?'展开项目导航':'收起项目导航'} aria-controls="project-navigation" aria-expanded={!collapsed} onClick={()=>{closeAuxiliary();setCollapsed(value=>!value);}}>{collapsed?<PanelLeftOpen size={16}/>:<PanelLeftClose size={16}/>}</Button><span>{settingsOpen?'设置':imagesOpen?'图片':resourceKind==='project'?(projectEditor?.name??'新建项目'):workspaceEditor?(workspaceEditor==='new'?'新建工作区':workspaceEditor.name):workspace?.name??project?.name??'工作台'}</span></div>{project&&!settingsOpen&&!workspaceEditor&&resourceKind!=='project'&&<div className="main-toolbar__actions"><nav className="main-toolbar__panel-switcher" aria-label="会话辅助工具">{(['changes','files','check'] as const).map(view=><Button key={view} variant="primary" type="button" aria-pressed={panelOpen&&panelView===view} disabled={view!=='files'&&!projectSession.sessionId} onClick={()=>{previewRequest.current++;setPreviewLocation(null);setFilePreview(null);setResourceKind(null);setResourceId(null);setPanelView(view);setPanelOpen(true);}}>{{files:'文件检查',changes:'本轮变更',check:'会话检查'}[view]}</Button>)}</nav>{panelOpen&&<Button variant="ghost" size="icon" className="main-toolbar__close" aria-label="关闭辅助弹窗" onClick={closeAuxiliary}><X size={15}/></Button>}</div>}</div><div className="main-canvas">
@@ -196,7 +202,7 @@ export function Workspace() {
     {selection?.kind==='project'&&renderLinkPreview(projectSession)}
     <RoleDirectory open={rolesOpen&&!roleTarget} roles={state.agents} onRefresh={state.reload} onEdit={target=>{setRolesOpen(false);setRoleTarget(target);}}/>
     {panelOpen&&project&&<ContextPanel key={`${project.id}:${projectSession.sessionId}:${panelView}`} visible={!roleTarget} panelView={panelView} selectedProject={project} session={projectSession} resourceKind={resourceKind} resourceId={resourceId} selectedResource={resourceKind==='mcp'?state.mcps.find(item=>item.id===resourceId)??null:null} projects={state.projects} agents={state.agents} mcps={state.mcps} selected={inspectionEntryId??projectSession.tree.activeLeafId} onSelect={setInspectionEntryId} onLocate={id=>{closeAuxiliary();const current=selectionRef.current;requestAnimationFrame(()=>{if(current!==selectionRef.current)return;if(!locateSessionEntry(id)){state.setError('节点当前不可用，已刷新会话树。');void projectSession.refresh();}});}} initialPreview={filePreview} previewLine={previewLocation?.line} onClose={closeAuxiliary} onOpenFile={preview=>{previewRequest.current++;setPreviewLocation(null);setFilePreview(preview);}} onOpenResource={openResource} onSaveResource={(kind,id,body)=>void state.saveResource(kind,id,body)} onDeleteResource={(kind,id)=>void state.deleteResource(kind,id)}/>}
-    {createProjectSessionOpen&&<ProjectSessionCreateDialog projects={state.projects.filter(p=>p.status==='active')} creatingProjectId={creatingProjectId} onClose={()=>setCreateProjectSessionOpen(false)} onSelectProject={(id,body)=>void createProjectSession(id,body)} onCreateProject={()=>openResource('project')}/>}
+    {createProjectSessionOpen&&<ProjectSessionCreateDialog projects={state.projects.filter(p=>p.status==='active'&&!p.isRecent)} workspaces={workspaces} onSelectWorkspace={openWorkspaceSession} creatingProjectId={creatingProjectId} onClose={()=>setCreateProjectSessionOpen(false)} onSelectProject={(id,body)=>void createProjectSession(id,body)} onCreateProject={()=>openResource('project')}/>}
     {newSessionWorkspace&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-5"><section role="dialog" aria-modal="true" aria-labelledby="workspace-session-title" className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl"><h2 id="workspace-session-title" className="text-lg font-semibold">新建工作区会话</h2><label className="mt-4 block text-sm">默认工作目录<select className="mt-2 block w-full rounded-md border border-slate-200 p-2" value={defaultProject} disabled={creatingWorkspaceSession} onChange={event=>setDefaultProject(event.target.value)}>{newSessionWorkspace.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><ErrorToast message={sessionError} onDismiss={()=>setSessionError('')}/><footer className="mt-5 flex justify-end gap-3"><Button disabled={creatingWorkspaceSession} onClick={()=>setNewSessionWorkspace(null)}>取消</Button><Button variant="primary" disabled={creatingWorkspaceSession}  onClick={()=>void createWorkspaceSession()}>{creatingWorkspaceSession?'创建中…':'创建会话'}</Button></footer></section></div>}
     <ErrorToast message={state.error} onDismiss={()=>state.setError('')}/>
   </div>{deletingSessionId!==null&&<div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/30" role="status" aria-live="polite"><div className="rounded-lg bg-white px-6 py-4 text-sm text-slate-700 shadow-lg">正在删除会话…请等待操作结束。</div></div>}</>;

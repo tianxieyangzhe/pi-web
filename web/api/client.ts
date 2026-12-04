@@ -1,7 +1,7 @@
 import { downloadFile, readFileBlob } from "./file-download";
 import { randomUUID } from "./random-uuid";
 import type {NativeContextInspection} from "../domain/native-context";
-import type { SessionModelView, RecoveryView } from "../../src/domain/session-tools";
+import type { SessionModelView } from "../../src/domain/session-tools";
 import type { Agent, FilePreview, Mcp, Project, ProjectChanges, ProjectFileListing, Session } from "../domain/models";
 
 type ApiEnvelope<T> = { data?: T; error?: { message?: string; code?: string } };
@@ -58,7 +58,6 @@ export const api = {
   sessionModels: (projectId:string,id:string,leaseId?:string) => request<SessionModelView>(`/api/projects/${projectId}/sessions/${id}/models`,{headers:leaseId?{"x-session-lease-id":leaseId}:{}}),
   switchSessionModel: (projectId:string,id:string,provider:string,modelId:string,leaseId:string,thinkingLevel?:import('../../src/domain/session-tools').SessionThinkingLevel) => request<SessionModelView>(`/api/projects/${projectId}/sessions/${id}/model`,{...mutation("PUT",{provider,modelId,thinkingLevel}),headers:{...jsonHeaders,"x-session-lease-id":leaseId}}),
   forkSession: (projectId:string,id:string,entryId:string) => request<Session>(`/api/projects/${projectId}/sessions/${id}/fork`,mutation("POST",{entryId})),
-  recoverSession: (projectId:string,id:string,operationId:string,action:string) => request<RecoveryView>(`/api/projects/${projectId}/sessions/${id}/recover`,mutation("POST",{operationId,action})),
   exportSession: async (projectId:string,id:string,format:"html"|"jsonl",scope:"tree"|"branch") => {
     const response=await fetch(`/api/projects/${projectId}/sessions/${id}/export?format=${format}&scope=${scope}`,{cache:"no-store"});
     if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error?.message??"导出失败");}

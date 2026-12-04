@@ -20,7 +20,6 @@ test('live native snapshot compares JSON persistence semantics while rejecting a
   handle.manager.appendMessage(message);
   const before=fs.readFileSync(nativeRef.sessionFile);
   const tree=await runtime.readTree(input);assert(tree.entries.length>0);
-  const evidence=runtime.operationEvidence(input);assert(evidence.entryIds.includes(handle.manager.getLeafId()));
   const cold=new PiSessionRuntime(async()=>({runtime:modelRuntime,model:modelRuntime.getModel('fixture','fixture')}));
   assert.deepEqual(JSON.parse(JSON.stringify(tree)),JSON.parse(JSON.stringify(await cold.readTree(input))));
   assert.deepEqual(fs.readFileSync(nativeRef.sessionFile),before);

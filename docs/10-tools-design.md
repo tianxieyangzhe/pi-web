@@ -239,7 +239,7 @@ type ToolCatalogItem = {
 type ToolCatalog = { items: ToolCatalogItem[] };
 ```
 
-普通项id和name均为原生工具名称；决策项id为path_decision、kind为path_decision、name为“路径决策”，来自集成层配置元数据而非Pi工具注册。它不进入模型工具列表，不作为第七个调用工具。目录的description是当前目录项唯一的页面说明，不承载两套运行时description；运行时根据decisionEnabled在Pi工具实例中选择普通或受控description。目录列出全部已注册可配置项和决策项，未实现的Office能力不伪装为可用。目录组装错误返回503 TOOL_CATALOG_UNAVAILABLE，不用旧目录伪装成功。
+普通项id和name均为原生工具名称；决策项id为path_decision、kind为path_decision、name为“路径决策”，来自集成层配置元数据而非Pi工具注册。它不进入模型工具列表，不作为第七个调用工具。目录的description是当前目录项唯一的页面说明，不承载两套运行时description；运行时根据decisionEnabled在Pi工具实例中选择普通或受控description。目录列出全部已注册可配置项和决策项，未实现的Office能力不伪装为可用。目录组装错误返回503 TOOL_CATALOG_UNAVAILABLE，不用旧目录伪装成功。认证、权限和参数领域错误按现有错误码返回，跨Next模块边界使用共享isDomainError识别，不误包装503。页面首次读取延迟到本轮Effect清理之后调度，StrictMode重放不发出立即取消的首个请求；卸载仍取消已发请求，真实失败保留报错。
 
 目录description只用于页面说明；本轮真正发送给模型的每个工具实例只有一个description。`available` 表示工具可调用。`docx_tool` 可生成基础版式初稿，使用 `bash` 和 Python 生成的 DOCX 也需排版和审阅后才能交付。工具目录在这两项说明中标注该限制。服务端不得因为GET /api/tools没有decisionEnabled而把两套description返回给客户端。
 
