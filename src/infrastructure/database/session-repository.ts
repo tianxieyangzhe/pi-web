@@ -1,3 +1,4 @@
+import {sessionAssistantId, validateSessionAssistant} from './session-assistant-repository';
 import { reorderSessionRows } from './reorder-sessions';
 import { withGuestProjectSessions } from './guest-session-repository';
 import {observeRepository} from '@/application/application-changes';
@@ -5,7 +6,6 @@ import type Database from 'better-sqlite3';
 import type { JsonObject, Session } from '@/domain/models';
 import type { CreateSessionRecord, SessionRepositoryPort } from '@/application/ports/core';
 import { deleteSessionRecord } from './delete-session.server';
-import { hydrateAgentSnapshot, serializeAgentSnapshot } from './agent-snapshot.server';
 import { DomainError } from '@/domain/errors';
 import { randomUUID } from 'node:crypto';
 
@@ -18,7 +18,7 @@ export function createSessionRepository(db: Database.Database, assertWritable: (
     const endedAt = row.ended_at as string|null;
     return {
       id: String(row.id), projectId: String(row.project_id), purpose: String(row.purpose ?? ''),
-      agentId: row.agent_id as string|null, agentSnapshot: row.agent_snapshot_json ? hydrateAgentSnapshot(json(row.agent_snapshot_json, null)) : null,
+      agentId: sessionAssistantId(row),
       nativeRef: ref, nativeMetadata: {}, mcpIds: [], mcpSnapshots: [],
       status: endedAt ? 'closed' : 'open',
       state: states.get(String(row.id)) ?? (['starting','running','interrupting','unavailable'].includes(String(row.state)) ? 'unavailable' : ref ? 'idle' : 'not_started'),
@@ -37,7 +37,9 @@ export function createSessionRepository(db: Database.Database, assertWritable: (
         const project = db.prepare('SELECT status FROM projects WHERE id=?').get(input.projectId) as {status:string}|undefined;
         if (project?.status !== 'active') throw new DomainError('PROJECT_UNAVAILABLE', '项目当前不可用', 409, true);
         guardNative(input.nativeRef);
-        db.prepare('INSERT INTO sessions(id,project_id,purpose,agent_id,agent_snapshot_json,native_ref_json,create_request_key_hash,create_request_sha256,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(id,input.projectId,input.purpose,input.agentId,input.agentSnapshot ? JSON.stringify(serializeAgentSnapshot(input.agentSnapshot)) : null,input.nativeRef ? JSON.stringify(input.nativeRef) : null,input.createRequestKeyHash ?? null,input.createRequestSha256 ?? null,now,now);
+        const assistantId = input.agentId ?? 'agent_default';
+        validateSessionAssistant(db, {scope:'project', ownerId:input.projectId}, assistantId, {});
+        db.prepare('INSERT INTO sessions(assistant_id,id,project_id,purpose,native_ref_json,create_request_key_hash,create_request_sha256,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(assistantId,id,input.projectId,input.purpose,input.nativeRef ? JSON.stringify(input.nativeRef) : null,input.createRequestKeyHash ?? null,input.createRequestSha256 ?? null,now,now);
         return this.get(id)!;
       })();
     },
@@ -60,16 +62,8 @@ export function createSessionRepository(db: Database.Database, assertWritable: (
       if (result?.nativeRef && JSON.stringify(result.nativeRef) !== JSON.stringify(ref)) throw new DomainError('REQUEST_UNKNOWN', '会话已有不同原生身份', 409, true);
       return result;})();
     },
-    adoptAgent(id, expected, snapshot) {
-      assertWritable();
-      return db.transaction(() => {
-        const result=db.prepare('UPDATE sessions SET agent_snapshot_json=?,updated_at=? WHERE id=? AND agent_id=? AND agent_snapshot_json=? AND updated_at=?').run(JSON.stringify(serializeAgentSnapshot(snapshot)),new Date().toISOString(),id,snapshot.agentId,JSON.stringify(serializeAgentSnapshot(expected.agentSnapshot)),expected.updatedAt);
-        if(result.changes!==1)throw new DomainError('WRITE_CONFLICT','会话已变化，请重新读取',409,true);
-        return this.get(id)!;
-      })();
-    },
     markInterruptedAfterRestart() { return 0; },
     delete(projectId, id) { assertWritable(); deleteSessionRecord(db,'project',projectId,id); states.delete(id); },
   };
-  return withGuestProjectSessions(observeRepository(repository,{create:['sessions'],updateRuntime:['sessions'],setNativeRefIfAbsent:['sessions'],adoptAgent:['sessions'],delete:['sessions']}), db, assertWritable);
+  return withGuestProjectSessions(observeRepository(repository,{create:['sessions'],updateRuntime:['sessions'],setNativeRefIfAbsent:['sessions'],delete:['sessions']}), db, assertWritable);
 }

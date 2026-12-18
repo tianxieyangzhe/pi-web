@@ -13,7 +13,7 @@ test('live native snapshot compares JSON persistence semantics while rejecting a
  const runtime=new PiSessionRuntime(async()=>({runtime:modelRuntime,model:modelRuntime.getModel('fixture','fixture')}));let handle;
  try{
   const manager=initializeSession('snapshot',root,root),nativeRef={kind:'pi',sessionId:manager.getSessionId(),sessionFile:manager.getSessionFile(),cwd:root};
-  const input={session:{id:'snapshot',nativeRef,agentSnapshot:null,state:'idle'},workingDirectory:root,nativeCodingTools:true,allowProjectRead:true,allowProjectWrite:true};
+  const input={session:{id:'snapshot',nativeRef,state:'idle'},workingDirectory:root,nativeCodingTools:true,allowProjectRead:true,allowProjectWrite:true};
   handle=await runtime.restore(input);
   handle.manager.appendMessage({role:'user',content:'search',timestamp:Date.now()});
   const message={role:'toolResult',toolCallId:'call',toolName:'web_fetch',content:[{type:'text',text:'parameter error',optional:undefined}],details:{optional:undefined,nested:[undefined,{value:'原文',optional:undefined}]},isError:true,durationMs:0,timestamp:Date.now()};

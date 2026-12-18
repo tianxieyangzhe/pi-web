@@ -1,7 +1,7 @@
 import { DomainError, enumValue, optionalText, requiredText, uniqueStrings } from "@/domain/errors";
 import type { Agent, Mcp, McpConfig, Project } from "@/domain/models";
-import { validateDefinition, roleETag } from "@/domain/agent-definition";
-import { assertAdminActor, assertVisibleProject, currentIdentity } from "./user-actor";
+import { currentETag, contentNodes, DEFAULT_ASSISTANT_ID } from "@/domain/assistant";
+import { assertAdminActor, assertVisibleProject, assertVisibleWorkspace, currentIdentity } from "./user-actor";
 import {exactFields} from "./project-session-service";
 import type { CatalogDependencies } from "@/application/ports/catalog";
 import {RECENT_PROJECT_ID,PLAIN_ASSISTANT_ID} from '@/domain/recent-project';
@@ -59,14 +59,14 @@ export function createCatalogService({
   projects: projectRepository,
   mcps: mcpRepository,
   agents: agentRepository,
-  normalizeProjectRoot, assertProjectMutable, validateAssistant, resolveAssistantSource
+  normalizeProjectRoot, assertProjectMutable
 }: CatalogDependencies) {
   return {
     listProjects: () => {
       const identity = currentIdentity();
-      return projectRepository.list().filter(value => !identity || identity.user.name === 'admin' || identity.user.projectIds.includes(value.id)).map(value=>({...value,isRecent:value.id===RECENT_PROJECT_ID,writeETag:roleETag(value)}));
+      return projectRepository.list().filter(value => !identity || identity.user.name === 'admin' || identity.user.projectIds.includes(value.id)).map(value=>({...value,isRecent:value.id===RECENT_PROJECT_ID,writeETag:currentETag(value)}));
     },
-    presentProject:(value:Project)=>({...value,isRecent:value.id===RECENT_PROJECT_ID,writeETag:roleETag(value)}),
+    presentProject:(value:Project)=>({...value,isRecent:value.id===RECENT_PROJECT_ID,writeETag:currentETag(value)}),
     getProject: (id: string) => { assertVisibleProject(id); return projectRepository.get(id); },
     createProject(body: Record<string, unknown>): Project {
       assertAdminActor();validateProjectBody(body,false);
@@ -152,95 +152,39 @@ export function createCatalogService({
       }
       if (!mcpRepository.delete(id)) throw new DomainError("NOT_FOUND", "MCP 不存在", 404, true);
     },
-    listAgents: () => agentRepository.list().filter(agent => {
-      const identity = currentIdentity();
-      if (!identity || identity.user.name === 'admin') return true;
-      const source = agent.definition?.source;
-      if (!source) return agent.definition?.scope !== 'workspace';
-      return source.kind === 'project' ? identity.user.projectIds.includes(source.projectId) : identity.user.workspaceIds.includes(source.workspaceId);
-    }).map(presentAgent),
+    listAgents: () => agentRepository.list().filter(visible).map(presentAgent),
     listReferenceAgents(context:Record<string,unknown>={}) {
-      if(Object.keys(context).some(k=>!['projectId','workspaceId'].includes(k))||Object.values(context).some(v=>typeof v!=='string'||!v.trim()))throw new DomainError('INVALID_INPUT','引用范围无效',400,true);
-      const projectId=context.projectId as string|undefined,workspaceId=context.workspaceId as string|undefined;
-      let projects:Array<{id:string;rootPath:string}>=[];
-      if(workspaceId){
-        if(!resolveAssistantSource)throw new DomainError('REFERENCE_OUTSIDE_SCOPE','无法核验工作区',403,true);
-        projects=resolveAssistantSource({kind:'workspace',workspaceId,projectIds:projectId?[projectId]:null});
-      }else if(projectId){const p=projectRepository.get(projectId);if(!p||p.status!=='active')throw new DomainError('NOT_FOUND','项目不可用',404,true);projects=[p];}
-      const scoped:Agent[]=[],unbound:Agent[]=[];
-      for(const agent of agentRepository.list()){
-        const definition=agent.definition;if(agent.status!=='active'||!agent.contentSha256||!definition)continue;
-        const source=definition.source;
-        if(definition.format===4?definition.scope==='global'&&source===null:!source&&definition.scope!=='workspace'){unbound.push(agent);continue;}
-        if(!source)continue;
-        if(source.kind==='workspace'){
-          if(workspaceId===source.workspaceId&&(source.projectIds===null||source.projectIds.length===0||projects.some(p=>source.projectIds!.includes(p.id))))scoped.push(agent);
-        }else{
-          const owner=projectRepository.get(source.projectId);
-          if(projects.some(p=>p.id===source.projectId||workspaceId&&owner?.status==='active'&&owner.rootPath===p.rootPath))scoped.push(agent);
-        }
-      }
-      return [...scoped,...unbound].map(presentAgent);
+      exactFields(context,['projectId','workspaceId']);
+      if(context.workspaceId){assertVisibleWorkspace(String(context.workspaceId));agentRepository.scope({kind:'workspace',workspaceId:String(context.workspaceId),projectIds:null});}else if(context.projectId){assertVisibleProject(String(context.projectId));agentRepository.scope({kind:'project',projectId:String(context.projectId)});}
+      return agentRepository.list().filter(agent=>visible(agent)&&agent.status==='active'&&(agent.scope==='builtin'||agent.scope==='general'||agent.source?.kind==='project'&&agent.source.projectId===context.projectId||agent.source?.kind==='workspace'&&agent.source.workspaceId===context.workspaceId)).map(presentAgent);
     },
     presentAgent,
-    getAgent: (id: string) => {
-      const agent = agentRepository.get(id);
-      const identity = currentIdentity();
-      if (agent && identity && identity.user.name !== 'admin') {
-        const source = agent.definition?.source;
-        const visible = !source ? agent.definition?.scope !== 'workspace' : source.kind === 'project' ? identity.user.projectIds.includes(source.projectId) : identity.user.workspaceIds.includes(source.workspaceId);
-        if (!visible) throw new DomainError('NOT_FOUND', 'Agent不存在', 404, true);
-      }
-      return agent;
-    },
-    getAgentVersion: (id:string,revision:number,sha256:string) => agentRepository.getVersion(id,revision,sha256),
-    createAgent(body: Record<string, unknown>): Agent {
-      assertAdminActor();return saveRole(null, body);
-    },
-    updateAgent(id: string, body: Record<string, unknown>): Agent {
-      assertAdminActor();if(id===PLAIN_ASSISTANT_ID)throw new DomainError('PRESET_READ_ONLY','预置助手不能修改',403,true);return saveRole(id, body);
-    },
-    deleteAgent(id: string, expected?:string): {deleted:true} {
-      assertAdminActor();if(id===PLAIN_ASSISTANT_ID)throw new DomainError('PRESET_READ_ONLY','预置助手不能删除',403,true);const current = agentRepository.get(id);
-      if (!current) throw new DomainError("NOT_FOUND", "角色不存在", 404, true);
-      match(current,expected);
-      if (!agentRepository.delete(id,expected)) throw new DomainError("NOT_FOUND", "角色不存在", 404, true);
-      return {deleted:true};
-    }
+    getAgent(id:string){const agent=agentRepository.get(id);if(agent&&!visible(agent))throw new DomainError('NOT_FOUND','助手不存在',404,true);return agent;},
+    createAgent(body:Record<string,unknown>){assertAdminActor();exactFields(body,['name','description','source','promptMode','basePrompt']);const source=body.source==null?null:parseSource(body.source);const promptMode=body.promptMode===undefined?'replace':enumValue(body.promptMode,['inherit','replace'] as const,'promptMode');if(!source&&promptMode!=='replace')throw new DomainError('INVALID_INPUT','通用型助手仅支持完整替换提示词',400,true);const basePrompt=body.basePrompt===undefined&&promptMode==='inherit'?'':body.basePrompt;if(typeof basePrompt!=='string'||basePrompt.includes('\0')||promptMode==='replace'&&!basePrompt.trim()||promptMode==='inherit'&&basePrompt!=='')throw new DomainError('INVALID_INPUT','继承模式正文须为空，替换模式请输入有效的完整系统提示词',400,true);const scope=source?agentRepository.scope(source):null;const name=assistantName(body.name);reserved(name);const value={name,description:description(body.description),scope:source?.kind??'general' as const,source,status:'active' as const,promptMode,basePrompt,workspaceContent:[],projectContents:[],isScopeDefault:false};validateSize(value);return agentRepository.create(value);},
+    updateAgent(id:string,body:Record<string,unknown>){assertAdminActor();exactFields(body,['name','description','status','promptMode','basePrompt','projectIds','writeETag']);return agentRepository.atomic(()=>{const current=agentRepository.get(id);if(!current)throw new DomainError('NOT_FOUND','助手不存在',404,true);if(current.scope==='builtin')throw new DomainError('PRESET_READ_ONLY','内置助手不能修改',403,true);match(current,String(body.writeETag??''));const scope=current.source?agentRepository.scope(current.source):null;const next={...current};
+      if(body.name!==undefined){next.name=assistantName(body.name);if(current.isScopeDefault&&next.name!==current.name)throw new DomainError('INVALID_INPUT','范围专用助手不能手工改名',400,true);if(!current.isScopeDefault)reserved(next.name);}
+      if(body.description!==undefined)next.description=description(body.description);
+      if(body.status!==undefined)next.status=enumValue(body.status,['active','disabled'] as const,'status');
+      if(body.promptMode!==undefined)next.promptMode=enumValue(body.promptMode,['inherit','replace'] as const,'promptMode');
+      if(body.basePrompt!==undefined){if(typeof body.basePrompt!=='string'||body.basePrompt.includes('\0'))throw new DomainError('INVALID_INPUT','基础正文无效',400,true);next.basePrompt=body.basePrompt;}
+      if(next.scope==='general'&&next.promptMode!=='replace')throw new DomainError('INVALID_INPUT','通用型助手仅支持完整替换提示词',400,true);if(next.promptMode==='inherit')next.basePrompt='';if(next.promptMode==='replace'&&!next.basePrompt.trim())throw new DomainError('INVALID_INPUT','替换正文不能为空',400,true);
+      if(body.projectIds!==undefined){if(next.source?.kind!=='workspace'||next.isScopeDefault)throw new DomainError('INVALID_INPUT','此助手不能修改项目子集',400,true);next.source={...next.source,projectIds:parseProjectIds(body.projectIds)};agentRepository.scope(next.source);next.projectContents=next.projectContents.filter(p=>next.source?.kind==='workspace'&&(next.source.projectIds===null||next.source.projectIds.includes(p.projectId)));}
+      validateSize(next);return agentRepository.update(id,next,String(body.writeETag))!;});},
+    deleteAgent(id:string,expected?:string){assertAdminActor();const current=agentRepository.get(id);if(!current)throw new DomainError('NOT_FOUND','助手不存在',404,true);if(current.scope==='builtin')throw new DomainError('PRESET_READ_ONLY','内置助手不能删除',403,true);match(current,expected);if(!agentRepository.delete(id,expected!))throw new DomainError('NOT_FOUND','助手不存在',404,true);return {deleted:true as const};}
   };
-  function presentAgent(value:Agent) {const {id,name,description,kind,revision,contentSha256,status,createdAt,updatedAt}=value;return {id,name,description,kind,revision,contentSha256,status,createdAt,updatedAt,readOnly:id===PLAIN_ASSISTANT_ID,writeETag:roleETag(value),markdown:value.contentSha256?value.markdown??null:null,definition:value.contentSha256?value.definition:null,legacy:!value.contentSha256};}
-  function match(value:object,expected?:string){if(!expected)throw new DomainError('PRECONDITION_REQUIRED','缺少If-Match',428,true);if(roleETag(value)!==expected)throw new DomainError('WRITE_CONFLICT','资源已变化，请重新读取',409,true);}
+  function visible(agent:Agent){const identity=currentIdentity();return !identity||identity.user.name==='admin'||agent.scope==='builtin'||agent.scope==='general'||agent.source?.kind==='project'&&identity.user.projectIds.includes(agent.source.projectId)||agent.source?.kind==='workspace'&&identity.user.workspaceIds.includes(agent.source.workspaceId);}
+  function presentAgent(value:Agent){return {...value,readOnly:value.scope==='builtin',writeToken:currentETag(value),writeETag:currentETag(value)};}
+  function match(value:object,expected?:string){if(!expected)throw new DomainError('PRECONDITION_REQUIRED','缺少If-Match',428,true);if(currentETag(value)!==expected)throw new DomainError('WRITE_CONFLICT','资源已变化，请重新读取',409,true);}
   function validateProjectBody(body:Record<string,unknown>,patch:boolean){
     exactFields(body,patch?['name','description','kind','rootPath','status']:['name','description','kind','rootPath']);
     if(patch&&!Object.keys(body).length)throw new DomainError('INVALID_INPUT','至少提供一个修改字段',400,true);
     if(body.name!==undefined&&(typeof body.name!=='string'||!body.name.trim()||[...body.name.trim()].length>120)||body.description!==undefined&&body.description!==null&&(typeof body.description!=='string'||[...body.description.trim()].length>2000))throw new DomainError('INVALID_INPUT','项目名称或说明无效',400,true);
   }
-  function saveRole(id: string | null, body: Record<string, unknown>): Agent {
-    if(Object.keys(body).some(k=>!['name','description','kind','definition','status','writeETag'].includes(k)))throw new DomainError('INVALID_ROLE','角色请求包含未支持字段',422,true);
-    const current = id ? agentRepository.get(id) : null;
-    if (id && !current) throw new DomainError('NOT_FOUND', '角色不存在', 404, true);
-    if(current)match(current,String(body.writeETag??""));
-    if(current&&(current.projectId||current.sourceTemplateId))throw new DomainError("INVALID_ROLE","历史归属资料请创建新的独立Agent",409,true);
-    if(body.description!==undefined&&body.description!==null&&typeof body.description!=="string")throw new DomainError("INVALID_INPUT","Agent说明无效",400,true);
-    const kind = enumValue(body.kind ?? current?.kind, ['project'] as const, 'kind');
-    if (current?.kind && kind !== current.kind) throw new DomainError('INVALID_ROLE', '角色用途不可在编辑时改变', 409, true);
-    const name = requiredText(body.name ?? current?.name, 'name', '角色名称'),
-      description = optionalText(body.description === undefined ? current?.description : body.description);
-    if ([...name].length > 120 || description && [...description].length > 2000) throw new DomainError('INVALID_ROLE', '名称或描述超长', 422, true);
-    const definition = validateDefinition(body.definition ?? current?.definition, kind);
-    if((!current||body.definition!==undefined)&&definition.mode==='custom'&&definition.source?.kind==='workspace'&&(definition.source.projectIds?.length??0)>0)throw new DomainError('INVALID_ROLE','工作区自定义助手只能作用于工作区自身',422,true);
-    if((!current||body.definition!==undefined)&&definition.workspaceRules!==undefined)throw new DomainError('INVALID_ROLE','项目生成只能包含项目规则，请移除旧工作区规则',422,true);
-    if((!current||body.definition!==undefined)&&definition.format!==4)throw new DomainError('INVALID_ROLE','请使用统一助手格式',422,true);
-    validateAssistant?.(definition);
-    const input = {
-      name,
-      description,
-      kind,
-      projectId: null,
-      sourceTemplateId: null,
-      definition,
-      status: enumValue(body.status ?? current?.status, resourceStatuses, 'status', 'active')
-    };
-    return current ? agentRepository.update(current.id, input, String(body.writeETag ?? ''))! : agentRepository.create(input);
-  }
 }
+
+export function assistantName(value:unknown){const name=requiredText(value,'name','助手名称');if([...name].length>120)throw new DomainError('INVALID_INPUT','助手名称过长',400,true);return name;}
+export function description(value:unknown){if(value===undefined||value===null)return null;if(typeof value!=='string'||[...value].length>2000)throw new DomainError('INVALID_INPUT','助手说明无效',400,true);return value;}
+export function parseProjectIds(value:unknown):string[]|null{if(value===null)return null;if(!Array.isArray(value)||!value.length||value.length>32||value.some(id=>typeof id!=='string'||!id)||new Set(value).size!==value.length)throw new DomainError('INVALID_INPUT','项目子集无效',400,true);return value;}
+export function parseSource(value:unknown):import('@/domain/assistant').AssistantSource{if(!value||typeof value!=='object'||Array.isArray(value))throw new DomainError('INVALID_INPUT','请选择所属范围',400,true);const v=value as Record<string,unknown>;if(v.kind==='project'){exactFields(v,['kind','projectId']);return {kind:'project',projectId:requiredText(v.projectId,'projectId','项目')};}if(v.kind==='workspace'){exactFields(v,['kind','workspaceId','projectIds']);return {kind:'workspace',workspaceId:requiredText(v.workspaceId,'workspaceId','工作区'),projectIds:v.projectIds===undefined?null:parseProjectIds(v.projectIds)};}throw new DomainError('INVALID_INPUT','请选择有效范围',400,true);}
+function reserved(name:string){if(['默认','素白'].includes(name))throw new DomainError('INVALID_INPUT','该名称由内置助手保留',400,true);}
+export function validateSize(value:Pick<Agent,'basePrompt'|'workspaceContent'|'projectContents'>){if(Buffer.byteLength(value.basePrompt)+Buffer.byteLength(JSON.stringify(value.workspaceContent))+Buffer.byteLength(JSON.stringify(value.projectContents))>262144)throw new DomainError('PROMPT_CONTENT_TOO_LARGE','助手内容超过256KiB',413,true);}

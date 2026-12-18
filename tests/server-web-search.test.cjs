@@ -28,7 +28,7 @@ test('actual Pi runtime injects search across the tool loop, persists evidence, 
  modelRuntime.registerProvider('test',{baseUrl:'http://localhost',apiKey:'fake',api:'openai-responses',models:[{id:'test',name:'test',reasoning:false,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:128000,maxTokens:1000}]});
  const runtime=new PiSessionRuntime(async()=>({runtime:modelRuntime,model:modelRuntime.getModel('test','test')})),manager=initializeSession('search-fixture',root,root);
  const nativeRef={kind:'pi',sessionId:manager.getSessionId(),sessionFile:manager.getSessionFile(),cwd:root};
- const input={session:{id:'search',nativeRef,agentSnapshot:null,state:'idle'},workingDirectory:root,workspace:{id:'w',defaultProjectId:'p',projects:[],prompt:'test'}};
+ const input={session:{id:'search',nativeRef,state:'idle'},workingDirectory:root,workspace:{id:'w',defaultProjectId:'p',projects:[],prompt:'test'}};
  let handle;try{
   handle=await runtime.restore(input);const payloads=[];let tool=true,fail=false;
   handle.session.agent.streamFunction=(model,context,options)=>{

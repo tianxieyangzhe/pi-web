@@ -28,7 +28,7 @@ test('Pi send exposes only selected tools, rejects unchecked native paths and re
   const runtime = new PiSessionRuntime(async () => ({ runtime: models, model: models.getModel('fixture', 'fixture') }));
   const manager = initializeSession('tool-options', cwd, root);
   const nativeRef = { kind: 'pi', sessionId: manager.getSessionId(), sessionFile: manager.getSessionFile(), cwd };
-  const input = { session: { id: 'tool-options', nativeRef, agentSnapshot: null, state: 'idle' }, workingDirectory: cwd, nativeCodingTools: true, allowProjectRead: true, allowProjectWrite: true };
+  const input = { session: { id: 'tool-options', nativeRef, assistantConfiguration: null, state: 'idle' }, workingDirectory: cwd, nativeCodingTools: true, allowProjectRead: true, allowProjectWrite: true };
   const handle = await runtime.restore(input);
   t.after(() => runtime.close(handle));
   const original = handle.session.getActiveToolNames();

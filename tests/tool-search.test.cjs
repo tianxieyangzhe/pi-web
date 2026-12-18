@@ -80,7 +80,7 @@ test('real Pi runtime executes search and fetch for Project and Workspace using 
  const requests=[],runtime=new PiSessionRuntime(async()=>({runtime:modelRuntime,model:modelRuntime.getModel('fixture','fixture')}),{readEnvironment:()=>({}),lookup:async()=>[{address:'93.184.216.34',family:4}],fetch:async(url,options)=>{requests.push({url,options});return url.startsWith('https://www.bing.com/search')?html(bing()):new Response('Full body',{headers:{'content-type':'text/plain'}});}});
  try{for(const workspace of [true,false]){
   const manager=initializeSession('search-'+workspace,root,root),nativeRef={kind:'pi',sessionId:manager.getSessionId(),sessionFile:manager.getSessionFile(),cwd:root};
-  const input={session:{id:'tool-search-'+workspace,nativeRef,agentSnapshot:null,state:'idle'},workingDirectory:root,nativeCodingTools:true,allowProjectRead:true,allowProjectWrite:true,...(workspace?{workspace:{id:'w',defaultProjectId:'p',projects:[],prompt:'test'}}:{})};
+  const input={session:{id:'tool-search-'+workspace,nativeRef,state:'idle'},workingDirectory:root,nativeCodingTools:true,allowProjectRead:true,allowProjectWrite:true,...(workspace?{workspace:{id:'w',defaultProjectId:'p',projects:[],prompt:'test'}}:{})};
   let handle;try{handle=await runtime.restore(input);assert(!handle.session.getActiveToolNames().includes('web_fetch'));assert(!handle.session.getAllTools().some(t=>t.name==='web_search'));
    const baseline=handle.session.getActiveToolNames(),loadouts=[];let index=0,fail=false;
    handle.session.agent.streamFunction=()=>{

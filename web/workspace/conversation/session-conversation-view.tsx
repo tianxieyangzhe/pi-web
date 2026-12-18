@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isLocalFileLink } from './file-link';
 import { MessagesSquare } from 'lucide-react';
-import type { Project, ProjectFileListing } from '../../domain/models';
 import type { MessageReference } from '../../../src/domain/message-references';
 import { Conversation, Disclosure } from './project-session/conversation';
 import { ErrorToast } from './error-toast';
-import { PromptInput } from './prompt-input';
+import { PromptInput, type ConversationInputHandle } from './prompt-input';
 import { api } from '../../api/client';
 import { useIdentity } from '../../auth/login-gate';
 import { contentBlocks } from './session-tree-projection';
@@ -15,7 +14,7 @@ export type ConversationController = Pick<ReturnType<typeof useSessionTree>,'tre
   send:(text:string,references?:MessageReference[],webSearch?:boolean,toolSearch?:boolean,tools?:import("../../../src/domain/tool-options").ToolOptions)=>Promise<void>;
   interrupt:()=>Promise<void>;end:()=>Promise<void>;
 };
-export function SessionConversationView({scrollRevision=0,allowedActions,onOpenFileLink,title,label='项目会话',purpose,session,blockedReason,referenceProjects=[],listReferenceFiles,header,assistantProjectId,assistantWorkspaceId}:{assistantProjectId?:string;assistantWorkspaceId?:string;scrollRevision?:number;allowedActions?:import('../../../src/domain/session-tools').SessionActions;onOpenFileLink?:(href:string)=>void;title:string;label?:string;purpose?:string;session:ConversationController;blockedReason?:string;referenceProjects?:Project[];listReferenceFiles?:(projectId:string,path:string)=>Promise<ProjectFileListing>;header?:import('react').ReactNode}) {
+export function SessionConversationView({scrollRevision=0,allowedActions,onOpenFileLink,title,label='项目会话',purpose,session,blockedReason,header,assistantProjectId,assistantWorkspaceId}:{assistantProjectId?:string;assistantWorkspaceId?:string;scrollRevision?:number;allowedActions?:import('../../../src/domain/session-tools').SessionActions;onOpenFileLink?:(href:string)=>void;title:string;label?:string;purpose?:string;session:ConversationController;blockedReason?:string;header?:import('react').ReactNode}) {
   const canReferenceResources = useIdentity()?.user?.name === 'admin';
   const assistantBase=canReferenceResources&&session.sessionId?(assistantWorkspaceId?`/api/workspaces/${encodeURIComponent(assistantWorkspaceId)}/sessions/${encodeURIComponent(session.sessionId)}`:assistantProjectId?`/api/projects/${encodeURIComponent(assistantProjectId)}/sessions/${encodeURIComponent(session.sessionId)}`:null):null;
   const [assistantLabel,setAssistantLabel]=useState<{base:string;name:string}|null>(null);
@@ -24,7 +23,7 @@ export function SessionConversationView({scrollRevision=0,allowedActions,onOpenF
     if(!assistantBase||session.connection!=='open')return;
     const controller=new AbortController(),version=++assistantReadVersion.current;
     const timer=setTimeout(()=>{void api.getSessionAssistant(assistantBase,controller.signal).then(view=>{
-      if(!controller.signal.aborted&&version===assistantReadVersion.current)setAssistantLabel({base:assistantBase,name:view.selection?.name??''});
+      if(!controller.signal.aborted&&version===assistantReadVersion.current)setAssistantLabel({base:assistantBase,name:view.name});
     }).catch(()=>{});},0);
     return()=>{clearTimeout(timer);controller.abort();};
   },[assistantBase,session.connection,session.assistantRevision]);
@@ -45,6 +44,7 @@ export function SessionConversationView({scrollRevision=0,allowedActions,onOpenF
     if (calls.size > 0 && [...calls.values()].every(state => state === 'completed')) return '搜索已完成';
     return '已收到搜索事件/来源';
   }, [session.modelSearch, session.running]);
+  const conversationInput = useRef<ConversationInputHandle>(null);
   const viewport = useRef<HTMLDivElement>(null), content = useRef<HTMLDivElement>(null), following = useRef(true);
   const [sendRevision, setSendRevision] = useState(0);
   const inputHistory = useMemo(() => session.tree.entries.flatMap(({entry}) => {
@@ -67,9 +67,60 @@ export function SessionConversationView({scrollRevision=0,allowedActions,onOpenF
     observer.observe(content.current);
     return () => observer.disconnect();
   }, [scrollToBottom]);
-  return <main className="surface">
+  useEffect(() => {
+    const body = content.current;
+    if (!body) return;
+    const doc = body.ownerDocument;
+    let press: { x: number; y: number } | null = null;
+    function plainClick(event: MouseEvent) {
+      return event.button === 0 && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+        && event.target instanceof Element && !event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
+    }
+    const start = (event: MouseEvent) => {
+      press = plainClick(event) && event.detail <= 1 ? { x: event.clientX, y: event.clientY } : null;
+    };
+    // A drag can also fire click, even if the pointer returns to the starting point.
+    const track = (event: MouseEvent) => {
+      if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 3) press = null;
+    };
+    const finish = (event: MouseEvent) => {
+      track(event);
+      if (!press) return;
+      press = null;
+      if (event.detail !== 1 || !plainClick(event)) return;
+      const selection = doc.getSelection();
+      if (!selection || selection.isCollapsed) return;
+      for (let i = selection.rangeCount - 1; i >= 0; i--) {
+        const range = selection.getRangeAt(i);
+        if (!range.intersectsNode(body)) continue;
+        if (selection.rangeCount === 1) selection.removeAllRanges();
+        else selection.removeRange(range);
+      }
+    };
+    doc.addEventListener('mousedown', start, true);
+    doc.addEventListener('mousemove', track, true);
+    doc.addEventListener('click', finish, true);
+    return () => {
+      doc.removeEventListener('mousedown', start, true);
+      doc.removeEventListener('mousemove', track, true);
+      doc.removeEventListener('click', finish, true);
+    };
+  }, [session.sessionId]);
+  function acceptsTransfer(event: import('react').SyntheticEvent<HTMLElement>) {
+    const target = event.target;
+    return !event.defaultPrevented && target instanceof Element && event.currentTarget.contains(target)
+      && !target.closest('input,textarea,select,dialog,[role="dialog"]');
+  }
+  return <main className="surface" tabIndex={-1}
+    onDragOver={event => { if (acceptsTransfer(event)) conversationInput.current?.onDragOver(event); }}
+    onDrop={event => { if (acceptsTransfer(event)) conversationInput.current?.onDrop(event); }}
+    onPaste={event => {
+      if (acceptsTransfer(event) && !(event.target as Element).closest('[contenteditable]')) {
+        conversationInput.current?.onPaste(event);
+      }
+    }}>
     <header className="surface__header min-h-0! px-3! py-3! sm:px-4! [&_h1]:mt-1! [&_h1]:text-lg! [&_p]:mt-1!"><div><span className="eyebrow">{label}</span>{header}<h1>{title}</h1><p>{purpose||'在当前会话中处理任务。'}</p></div></header>
     <div ref={viewport} onScroll={event=>{const node=event.currentTarget;following.current=node.scrollHeight-node.clientHeight-node.scrollTop<=32;}} className="min-h-0 flex-1 overflow-auto px-3 py-3 sm:px-4"><div ref={content} className="mx-auto w-full min-w-0" onClick={event=>{const link=(event.target as Element).closest('a');const href=link?.getAttribute('href');if(href&&isLocalFileLink(href)){event.preventDefault();onOpenFileLink?.(href);}}}>{session.ready&&session.tree.entries.length===0&&!session.pendingText&&<div className="empty-state"><MessagesSquare size={28}/><h2>会话准备就绪</h2><p>输入任务后在此会话中执行。</p></div>}<Conversation key={session.sessionId} tree={session.tree} steeringQueue={session.steeringQueue} temporary={session.temporary} pendingText={session.pendingText} running={session.running} runMetrics={session.runMetrics} modelSearch={session.modelSearch.length>0?<Disclosure title={`模型内置搜索 · ${searchStatus}`}>{session.modelSearch.map((event,index)=>{const data=event.data as {type?:string;item?:{action?:{type?:string}}};const state=data.type?.split('.').at(-1);const label=state==='searching'?'正在搜索':state==='in_progress'?'搜索进行中':state==='completed'?'搜索调用完成':data.item?.action?.type==='open_page'?'读取网页':data.item?.action?.type==='find_in_page'?'页内查找':data.item?.action?.type==='search'?'搜索':event.api.startsWith('google-')?'返回搜索来源':'搜索调用';return <Disclosure key={index} title={`${label} · ${event.receivedAt}`}><pre className="m-0 max-w-full overflow-x-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-4 text-zinc-400">{JSON.stringify(event.data,null,2)}</pre></Disclosure>;})}</Disclosure>:undefined}/><ErrorToast message={session.error} onRetry={session.retryOpen}/></div></div>
-    <footer className="composer px-3! py-2! sm:px-4!"><PromptInput runOperation={session.runOperation} assistantName={assistantLabel?.base===assistantBase?assistantLabel.name:undefined} onSelectAssistant={assistantBase&&session.leaseId?async(id,signal)=>session.runOperation(async()=>{++assistantReadVersion.current;const view=await api.selectSessionAssistant(assistantBase,id,session.leaseId!,signal);if(!signal.aborted){++assistantReadVersion.current;setAssistantLabel({base:assistantBase,name:view.selection?.name??''});}}):undefined} assistantProjectId={assistantProjectId} assistantWorkspaceId={assistantWorkspaceId} key={session.sessionId} contextFiles={session.contextFiles} onAddContextFiles={session.addContextFiles} onRemoveContextFile={session.removeContextFile} inputHistory={inputHistory} draftKey={`session:${session.sessionId}`} placeholder={`交给 ${title} 处理`} running={session.running} stopping={session.stopping} blocked={session.operationPending||!session.ready||session.compacting||session.stopping||!!blockedReason||(session.running?allowedActions?.steer?.allowed===false:allowedActions?.send.allowed===false)} blockedReason={session.connection!=='open'?'会话已关闭':!session.ready?'模型或连接暂不可用，请查看会话设置':session.compacting?'正在压缩原生上下文':session.operationPending?'会话操作正在提交':blockedReason} referenceProjects={referenceProjects} listReferenceFiles={listReferenceFiles} onSubmit={(text,references,webSearch,toolSearch,tools)=>{following.current=true;scrollToBottom();setSendRevision(value=>value+1);return session.send(text,references,webSearch,toolSearch,tools);}} onStop={session.running&&allowedActions?.interrupt.allowed!==false?()=>void session.interrupt():undefined}/></footer>
+    <footer className="composer px-3! py-2! sm:px-4!"><PromptInput conversationInput={conversationInput} runOperation={session.runOperation} assistantName={assistantLabel?.base===assistantBase?assistantLabel.name:undefined} onSelectAssistant={assistantBase&&session.leaseId?async(id,signal)=>session.runOperation(async()=>{++assistantReadVersion.current;const view=await api.selectSessionAssistant(assistantBase,id,session.leaseId!,signal);if(!signal.aborted){++assistantReadVersion.current;setAssistantLabel({base:assistantBase,name:view.name});}}):undefined} assistantProjectId={assistantProjectId} assistantWorkspaceId={assistantWorkspaceId} key={session.sessionId} contextFiles={session.contextFiles} onRemoveContextFile={session.removeContextFile} inputHistory={inputHistory} draftKey={`session:${session.sessionId}`} placeholder={`交给 ${title} 处理`} running={session.running} stopping={session.stopping} blocked={session.operationPending||!session.ready||session.compacting||session.stopping||!!blockedReason||(session.running?allowedActions?.steer?.allowed===false:allowedActions?.send.allowed===false)} blockedReason={session.connection!=='open'?'会话已关闭':!session.ready?'模型或连接暂不可用，请查看会话设置':session.compacting?'正在压缩原生上下文':session.operationPending?'会话操作正在提交':blockedReason} onSubmit={(text,references,webSearch,toolSearch,tools)=>{following.current=true;scrollToBottom();setSendRevision(value=>value+1);return session.send(text,references,webSearch,toolSearch,tools);}} onStop={session.running&&allowedActions?.interrupt.allowed!==false?()=>void session.interrupt():undefined}/></footer>
   </main>;
 }

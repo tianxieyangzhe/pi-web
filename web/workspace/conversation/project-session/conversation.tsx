@@ -1,15 +1,16 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import type { SessionTree } from "../../../domain/models";
 import { Button } from "../../../components/button";
 import { Response } from "../ai-elements/response";
+import { CopyCodeButton } from "../ai-elements/copy-code-button";
 import { isReferenceEntry, referenceTreeProjection } from "../reference-tree-projection";
 import { contentBlocks, temporaryMessage } from "../session-tree-projection";
 import type { TemporaryNode } from "../use-session-tree";
 import type { SessionRunMetrics, SessionTokenUsage } from "../../../../src/domain/session-run-metrics";
 
 const rawClass = "m-0 max-w-full overflow-x-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-4 text-zinc-400 [overflow-wrap:anywhere]";
-function Raw({ value }: { value: unknown }) { return <pre className={rawClass}>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>; }
+const Raw = memo(function Raw({ value }: { value: unknown }) { return <pre className={rawClass}>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>; });
 export function Disclosure({ title, children, open = false, onOpenChange, eager = false }: { title: string; children: ReactNode; open?: boolean; eager?: boolean; onOpenChange?:(open:boolean)=>void }) {
   const [visited,setVisited]=useState(open);
   return <details open={onOpenChange ? open : open || undefined} onToggle={event=>{if(event.target===event.currentTarget){if(event.currentTarget.open)setVisited(true);onOpenChange?.(event.currentTarget.open);}}} className="min-w-0 text-[10px] leading-4 text-zinc-400"><summary className="w-fit cursor-pointer focus-visible:outline-2">{title}</summary><div className="grid min-w-0 gap-1 pt-1">{(eager||visited||open)&&children}</div></details>;
@@ -45,7 +46,16 @@ const MessageContent = memo(function MessageContent({ message, textOnly = false 
         const raw = <Disclosure title="完整图片节点"><Raw value={block}/></Disclosure>;
         return assistant ? <div key={index}>{image}{raw}</div> : <Disclosure key={index} title="图片内容">{image}{raw}</Disclosure>;
       }
-      if (block.type === "toolCall") return <Disclosure key={index} title={`工具调用 · ${block.name ?? "tool"}`}><Raw value={block.arguments} /></Disclosure>;
+      if (block.type === "toolCall") {
+        const args = block.arguments;
+        const command = block.name === 'bash' && args && typeof args === 'object' && 'command' in args ? args.command : null;
+        return <Disclosure key={index} title={`工具调用 · ${block.name ?? "tool"}`}>
+          {typeof command === 'string' ? <div className="flex min-w-0 items-start">
+            <div className="min-w-0 flex-1"><Raw value={args} /></div>
+            <CopyCodeButton text={command} label="复制命令" />
+          </div> : <Raw value={args} />}
+        </Disclosure>;
+      }
       return <Disclosure key={index} title={block.type === "image" ? "图片内容" : `内容 · ${block.type}`}><Raw value={block} /></Disclosure>;
     })}
     {message.errorMessage != null && <p className="m-0 text-sm text-red-700" role="alert">{String(message.errorMessage)}</p>}
@@ -106,10 +116,10 @@ function WaitingIndicator({running,metrics,tokenUsage,latestRunUsage}:{running:b
     {tokenUsage&&<span className="tabular-nums">· 会话累计 {tokenUsage.totalTokens==null?"不可用":`${tokenUsage.totalTokens.toLocaleString()} tokens`}{tokenUsage.complete?"":"（仅供参考）"}</span>}
   </p>;
 }
-export const Conversation = memo(function Conversation({ tree, temporary, steeringQueue = [], pendingText, running, runMetrics, modelSearch, afterTurns, imageDiscussion }: { modelSearch?: ReactNode; imageDiscussion?: boolean; runMetrics?:SessionRunMetrics|null; tree: SessionTree; steeringQueue?:string[]; temporary: TemporaryNode[]; pendingText: string; running: boolean; afterTurns?: Map<string, ReactNode> }) {
+const ConversationContent = memo(function ConversationContent({ tree, temporary, steeringQueue = [], pendingText, running, runMetrics, modelSearch, afterTurns, imageDiscussion }: { modelSearch?: ReactNode; imageDiscussion?: boolean; runMetrics?:SessionRunMetrics|null; tree: SessionTree; steeringQueue?:string[]; temporary: TemporaryNode[]; pendingText: string; running: boolean; afterTurns?: Map<string, ReactNode> }) {
   const [expandedTools,setExpandedTools]=useState<Set<string>>(()=>new Set());
   const [expandedGroups,setExpandedGroups]=useState<Set<string>>(()=>new Set());
-  const entries = new Map(tree.entries.map(({ entry }) => [entry.id, entry]));
+  const entries = useMemo(() => new Map(tree.entries.map(({ entry }) => [entry.id, entry])), [tree.entries]);
   const finalImageReplies = new Set<string>();
   const imageIntents = new Map<string, string>();
   if (imageDiscussion) for (const { entry } of tree.entries) {
@@ -160,10 +170,13 @@ export const Conversation = memo(function Conversation({ tree, temporary, steeri
       const next=new Set(current);if(open)next.add(key);else next.delete(key);return next;
     })}><Raw value={value}/>{events&&<Disclosure title="完整工具事件"><Raw value={events}/></Disclosure>}</Disclosure>;
   }
-  const projection = referenceTreeProjection(tree);
+  const projection = useMemo(() => referenceTreeProjection(tree), [tree]);
   type Row={user?:boolean;answer?:boolean;key:string;content:ReactNode;calls:Map<string,string>;returned:Set<string>;failed:boolean;process?:boolean;entryId?:string;parentId?:string|null;runId?:string|null};
-  const rows:Row[]=[],childCounts=new Map<string,number>();
-  for(const {entry} of tree.entries)if(entry.parentId)childCounts.set(entry.parentId,(childCounts.get(entry.parentId)??0)+1);
+  const childCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const {entry} of tree.entries) if (entry.parentId) counts.set(entry.parentId, (counts.get(entry.parentId) ?? 0) + 1);
+    return counts;
+  }, [tree.entries]);
   function activity(message:Record<string,unknown>|null|undefined,fallback:string) {
     const calls=new Map<string,string>(),returned=new Set<string>();
     // Mixed assistant messages are split before grouping so their first call is included.
@@ -172,7 +185,9 @@ export const Conversation = memo(function Conversation({ tree, temporary, steeri
     if(message?.role==='toolResult'){const id=typeof message.toolCallId==='string'?message.toolCallId:fallback;calls.set(id,String(message.toolName??'tool'));returned.add(id);}
     return {calls,returned,failed:message?.role==='toolResult'&&!!message.isError};
   }
-  for(const {entry} of projection.items) {
+  const historicalRows = useMemo(() => {
+    const rows: Row[] = [];
+    for(const {entry} of projection.items) {
       const originalMessage = entry.message as Record<string, unknown> | undefined;
       const {message,body}=imageDiscussion?{message:originalMessage,body:null}:splitAssistantTools(originalMessage);
       if(body)rows.push({key:`${entry.id}:body`,content:<HistoricalMessage message={body}/>,calls:new Map(),returned:new Set(),failed:false});
@@ -190,8 +205,12 @@ export const Conversation = memo(function Conversation({ tree, temporary, steeri
       const collapsed = imageDiscussion && !user && !finalImageReplies.has(entry.id);
       rows.push({user:role==='user',answer:role==='assistant'&&contentBlocks(message?.content).some(block=>block.type==='text'&&block.text?.trim()),key:entry.id,content:collapsed ? <Disclosure title={tool ? "工具过程" : role === "assistant" ? "模型过程" : `过程 · ${role}`}><Raw value={entry} /></Disclosure> : content,...activity(message,entry.id),process:entry.type==='custom'||entry.type==='custom_message',entryId:entry.id,parentId:entry.parentId});
     }
+    return rows;
+  }, [projection, imageDiscussion, expandedTools, afterTurns]);
+  const rows = historicalRows.slice();
     if(pendingText)rows.push({key:'pending-input',calls:new Map(),returned:new Set(),failed:false,content:<article className="ml-auto grid w-3/4 min-w-0 gap-1 rounded-lg bg-sky-100 px-3 py-2 text-left"><span className="text-[11px] text-zinc-500">你 · 等待原生输入事件确认</span><UserInputPreview><div className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{pendingText}</div></UserInputPreview></article>});
     for(const item of visibleTemporary) {
+      if(item.events.some(event=>event.type==='model_search')){rows.push({key:item.key,content:modelSearch,calls:new Map(),returned:new Set(),failed:false});continue;}
       const originalMessage = temporaryMessage(item);
       const {message,body}=imageDiscussion?{message:originalMessage,body:null}:splitAssistantTools(originalMessage);
       if(body)rows.push({key:`${item.key}:body`,content:<MessageContent message={body}/>,calls:new Map(),returned:new Set(),failed:false});
@@ -211,8 +230,52 @@ export const Conversation = memo(function Conversation({ tree, temporary, steeri
       if(!message&&tool&&typeof tool.toolCallId==='string'){details.calls.set(tool.toolCallId,String(tool.toolName??'tool'));if(toolEvents.at(-1)?.type==='tool_execution_end')details.returned.add(tool.toolCallId);details.failed=!!tool.isError;}
       rows.push({user:message?.role==='user',answer:message?.role==='assistant'&&hasText,key:item.key,content,...details,process:message?.role==='custom',entryId:item.entryId??undefined,runId:item.events.find(event=>event.runId)?.runId});
     }
+    // Preserve receive order through temporary-to-persisted identity transitions.
+    const displayKeys=new Set(rows.map(row=>row.key));
+    const anchoredEvents=new Map<string,string|null>();
+    for(const item of visibleTemporary){
+      if(item.afterEntryId===undefined)continue;
+      const bodyKey=`${item.key}:body`;
+      // A mixed reply has two display rows, but only one native identity.
+      // Anchor both together; otherwise the prose remains at the timeline tail.
+      const hasBody=displayKeys.has(bodyKey);
+      if(hasBody)anchoredEvents.set(bodyKey,item.afterEntryId);
+      anchoredEvents.set(item.key,hasBody?bodyKey:item.afterEntryId);
+    }
+    const anchoredRows=new Map<string|null,Row[]>();
+    const rowKeys=new Set(rows.flatMap(row=>[row.key,...(row.entryId?[row.entryId]:[])]));
+    const temporaryByKey=new Map(temporary.map(item=>[item.key,item]));
+    const resolveAnchor=(initial:string|null)=>{
+      let anchor=initial;const visited=new Set<string>();
+      while(anchor!==null&&!rowKeys.has(anchor)){
+        if(visited.has(anchor))return null;visited.add(anchor);
+        const node=temporaryByKey.get(anchor);
+        anchor=node?.entryId&&rowKeys.has(node.entryId)?node.entryId:node?.afterEntryId??entries.get(anchor)?.parentId??null;
+      }
+      return anchor;
+    };
+    const timelineRows=rows.filter(row=>{
+      if(!anchoredEvents.has(row.key))return true;
+      const anchor=resolveAnchor(anchoredEvents.get(row.key)!);
+      const bucket=anchoredRows.get(anchor)??[];bucket.push(row);anchoredRows.set(anchor,bucket);return false;
+    });
+    const orderedRows:Row[]=[],placed=new Set<string>();
+    function appendAnchored(anchor:string|null){const bucket=anchoredRows.get(anchor);anchoredRows.delete(anchor);for(const row of bucket??[]){if(placed.has(row.key))continue;placed.add(row.key);orderedRows.push(row);appendAnchored(row.key);}}
+    appendAnchored(null);
+    for(const row of timelineRows){orderedRows.push(row);appendAnchored(row.key);if(row.entryId&&row.entryId!==row.key)appendAnchored(row.entryId);}
+    for(const anchor of [...anchoredRows.keys()])appendAnchored(anchor);
+    // Search metadata can arrive after streamed text; bind it to the response, not arrival time.
+    for(const item of visibleTemporary){
+      if(!item.beforeEntryId)continue;
+      const source=orderedRows.findIndex(row=>row.key===item.key);
+      if(source<0)continue;
+      const target=orderedRows.findIndex(row=>row.key===item.beforeEntryId||row.entryId===item.beforeEntryId||row.key===`${item.beforeEntryId}:body`);
+      if(target<0||source===target)continue;
+      const [row]=orderedRows.splice(source,1);
+      orderedRows.splice(target-(source<target?1:0),0,row);
+    }
     const groups:Array<{rows:Row[];calls:Map<string,string>;returned:Set<string>;failed:boolean}>=[];
-    for(const row of rows){
+    for(const row of orderedRows){
       const previous=groups.at(-1),last=previous?.rows.at(-1);
       const continuous=previous&&last&&(last.calls.size>0||last.process)&&(row.calls.size>0||row.process);
       const sameBranch=!(last?.entryId&&row.parentId!==undefined)||row.parentId===last.entryId;
@@ -221,15 +284,20 @@ export const Conversation = memo(function Conversation({ tree, temporary, steeri
       if(continuous&&sameBranch&&!beforeFork&&sameRun){previous.rows.push(row);for(const [id,name] of row.calls)previous.calls.set(id,name);for(const id of row.returned)previous.returned.add(id);previous.failed ||= row.failed;}
       else groups.push({rows:[row],calls:new Map(row.calls),returned:new Set(row.returned),failed:row.failed});
     }
-  const searchBefore=pendingText?undefined:rows.slice(rows.findLastIndex(row=>row.user)+1).findLast(row=>row.answer)?.key;
+  // A call and its result can start separate groups across branch or message boundaries.
+  // Call IDs identify tool activity, not a unique group in the complete tree.
+  const toolGroupOccurrences=new Map<string,number>();
+
   return <section className="flex min-w-0 flex-col gap-1" aria-label="Pi Session Tree 对话流">
     {groups.map(group=>{
-      if(group.calls.size===0)return group.rows.map(row=><div className="min-w-0" style={{contentVisibility:'auto',containIntrinsicSize:'auto 80px'}} key={row.key}>{row.key===searchBefore&&modelSearch}{row.content}</div>);
-      const key=`tools:${group.calls.keys().next().value}`,names=[...new Set(group.calls.values())],pending=[...group.calls.keys()].some(id=>!group.returned.has(id));
+      if(group.calls.size===0)return group.rows.map(row=><div className="min-w-0" style={{contentVisibility:'auto',containIntrinsicSize:'auto 80px'}} key={row.key}>{row.content}</div>);
+      const firstCall=group.calls.keys().next().value!;
+      const occurrence=toolGroupOccurrences.get(firstCall)??0;
+      toolGroupOccurrences.set(firstCall,occurrence+1);
+      const key=JSON.stringify(['tools',firstCall,occurrence]),names=[...new Set(group.calls.values())],pending=[...group.calls.keys()].some(id=>!group.returned.has(id));
       const title=`工具调用 · ${group.calls.size} 次 · ${names.slice(0,3).join('、')}${names.length>3?' 等':''}${group.failed?' · 有失败':''}${pending&&running&&group===groups.at(-1)?' · 执行中':''}`;
       return <div key={key} style={{contentVisibility:'auto',containIntrinsicSize:'auto 24px'}}><Disclosure eager title={title} open={expandedGroups.has(key)} onOpenChange={open=>setExpandedGroups(current=>{if(current.has(key)===open)return current;const next=new Set(current);if(open)next.add(key);else next.delete(key);return next;})}>{group.rows.map(row=><div className="min-w-0" key={row.key}>{row.content}</div>)}</Disclosure></div>;
     })}
-    {!searchBefore&&modelSearch}
     {steeringQueue.map((text,index)=><article key={index} className="ml-auto w-3/4 rounded-lg bg-sky-100 px-3 py-2"><span className="text-[11px] text-zinc-500">纠正 · 等待 Pi 消费</span><UserInputPreview><div className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{text}</div></UserInputPreview></article>)}
     {latestRetry&&<Disclosure title={retryTitle}>
       {(retryPayload?.finalError??retryPayload?.errorMessage)&&<Raw value={retryPayload?.finalError??retryPayload?.errorMessage}/>}
@@ -237,4 +305,9 @@ export const Conversation = memo(function Conversation({ tree, temporary, steeri
     </Disclosure>}
     {!imageDiscussion && <WaitingIndicator running={running} metrics={runMetrics} tokenUsage={tree.tokenUsage} latestRunUsage={tree.latestRunUsage}/>}
   </section>;
+});
+
+export const Conversation = memo(function Conversation(props: Parameters<typeof ConversationContent>[0]) {
+  const deferred = useDeferredValue(props);
+  return <ConversationContent {...deferred} />;
 });

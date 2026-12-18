@@ -13,6 +13,7 @@ export function DirectoryPicker({ onSelect, onClose, onSelectMany, remainingSlot
   const [target, setTarget] = useState<{ path?: string }>({});
   const [selected, setSelected] = useState<string[] | null>(null);
   const confirmed = !!listing && !loading && !error && pathInput.trim() === listing.path;
+  const allSelected = selected !== null && selected.length > 0 && selected.length === listing?.directories.length;
   const overLimit = selected !== null && selected.length > remainingSlots;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -52,7 +53,10 @@ export function DirectoryPicker({ onSelect, onClose, onSelectMany, remainingSlot
     <div className="mb-3 flex items-center gap-2">
       <Button variant="ghost" size="icon" type="button" disabled={!listing?.parent || loading} onClick={() => listing?.parent && navigate(listing.parent)} aria-label="上一级目录"><ArrowLeft size={16}/></Button>
       <span className="min-w-0 flex-1 break-all font-mono text-xs">{listing?.path ?? (loading ? '正在读取目录…' : '请选择目录')}</span>
-      {onSelectMany && <Button type="button" className="shrink-0" disabled={!confirmed || !listing?.directories.length} aria-pressed={selected !== null} onClick={() => listing && setSelected(listing.directories.map(entry => entry.path))}>全选子目录</Button>}
+      {onSelectMany && <Button type="button" className="shrink-0" disabled={!confirmed || !listing?.directories.length}
+        selected={allSelected} onClick={() => listing && setSelected(allSelected ? [] : listing.directories.map(entry => entry.path))}>
+        {allSelected ? '取消全选' : '全选子目录'}
+      </Button>}
     </div>
     <div className="max-h-80 min-h-40 overflow-auto rounded-lg border border-slate-200">
       {loading ? <p className="p-3 text-sm" role="status">正在加载…</p> : !error && listing?.directories.map(entry =>

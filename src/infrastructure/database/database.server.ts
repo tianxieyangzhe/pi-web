@@ -22,7 +22,7 @@ if (!building && !exists) fs.mkdirSync(path.dirname(databasePath), { recursive: 
 export const database = new Database(building ? ":memory:" : databasePath, { readonly: !compatible });
 export const schemaCompatible = compatible;
 export function assertSchemaCompatible() {
-  if (!schemaCompatible) throw new DomainError("SCHEMA_INCOMPATIBLE", "历史数据库尚未采用会话退役目标结构，已阻止写入；请单独决定备份、归档及显式升级。", 409, true);
+  if (!schemaCompatible) throw new DomainError("SCHEMA_INCOMPATIBLE", "历史数据库尚未采用助手当前配置目标结构，已阻止写入；请使用单独审查并获准的迁移。", 409, true);
 }
 database.pragma("busy_timeout = 5000");
 database.pragma("foreign_keys = ON");

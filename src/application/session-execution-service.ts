@@ -5,7 +5,7 @@ import { createSessionRunMetrics, sessionTokenUsage, latestRunTokenUsage } from 
 import { SessionEvents } from "./session-events";
 import { changeSessionContextFiles } from "./session-context-files-service";
 import type { SessionContextFilesStore } from "./ports/session-context-files";
-import {boundRole, isRoleSnapshot} from "@/domain/agent-definition";
+import {requireProjectAssistant} from "@/domain/assistant";
 import { DomainError, isKnownMessageFailure } from "@/domain/errors";
 import type { AgentEvent, Session } from "@/domain/models";
 import type { SessionCatalogPort, SessionRepositoryPort } from "@/application/ports/core";
@@ -41,7 +41,6 @@ class EventQueue {
 }
 
 export function createSessionExecutionService(dependencies: {
-  projectRules?:import('./ports/project-rules').ProjectRulesStore;
   assistants?:import("./ports/session-assistant").SessionAssistantAccess;
   contextFiles?: SessionContextFilesStore;
   readContextFile?: Parameters<SessionContextFilesStore["add"]>[3];
@@ -111,22 +110,14 @@ export function createSessionExecutionService(dependencies: {
     return value;
   }
 
-  function projectRole(value: Session) {
-    if (!isRoleSnapshot(value.agentSnapshot) || !value.agentId) return null;
-    try {
-      return boundRole(catalog.getAgent(value.agentId), value.agentSnapshot, "project", value.projectId);
-    } catch (error) {
-      if (error instanceof DomainError && (error.code.startsWith("ROLE_") || error.code === "INVALID_ROLE")) return null;
-      throw error;
-    }
-  }
+  function projectRole(value:Session){return requireProjectAssistant(catalog.getAgent(value.agentId??'agent_default'),'project',value.projectId);}
 
-  function runtimeInput(value: Session, allowProjectWrite = false): SessionRuntimeInput {
+  function runtimeInput(value: Session, allowProjectWrite = false, requireActive=false): SessionRuntimeInput {
     const project = projects.get(value.projectId);
     if (!project || project.status !== "active") {
       throw new DomainError("PROJECT_UNAVAILABLE", "项目不存在或当前不可用", 409, true);
     }
-    const role = dependencies.assistants?.resolve({scope:"project",ownerId:value.projectId,sessionId:value.id},projectRole(value)) ?? (dependencies.assistants?null:projectRole(value));
+    const role = dependencies.assistants?.resolve({scope:"project",ownerId:value.projectId,sessionId:value.id},requireActive) ?? (dependencies.assistants?null:projectRole(value));
     for (const id of value.mcpIds) {
       if (catalog.getMcp(id)?.status !== "active") {
         throw new DomainError("MCP_UNAVAILABLE", `MCP ${id} 已不可用`, 409, true);
@@ -136,9 +127,9 @@ export function createSessionExecutionService(dependencies: {
       throw new DomainError("MCP_RUNTIME_UNAVAILABLE", "MCP 客户端尚未安装", 503, true);
     }
     return {
-      session: { ...value, agentSnapshot: role },
+      session: { ...value, assistantConfiguration: role },
       projectName: project.name,
-      assistantContext:dependencies.projectRules?projectAssistantContext(role,project,dependencies.projectRules):undefined,
+      assistantContext:projectAssistantContext(role,project),
       allowProjectRead: true,
       nativeCodingTools: true,
       workingDirectory: project.rootPath,
@@ -148,14 +139,14 @@ export function createSessionExecutionService(dependencies: {
 
   return {
     referenceContractVersion: 6,
-    assistant(sessionId:string){const value=session(sessionId);if(!dependencies.assistants)throw new DomainError('SERVICE_RESTART_REQUIRED','助手服务需要重新加载',503,true);return dependencies.assistants.read({scope:'project',ownerId:value.projectId,sessionId},projectRole(value));},
+    assistant(sessionId:string){const value=session(sessionId);if(!dependencies.assistants)throw new DomainError('SERVICE_RESTART_REQUIRED','助手服务需要重新加载',503,true);return dependencies.assistants.read({scope:'project',ownerId:value.projectId,sessionId});},
     changeAssistant(sessionId:string,body:Record<string,unknown>,etag:string,lease:string|null){
       const value=session(sessionId);assertLease(sessionId,lease);
       if(projects.get(value.projectId)?.status!=='active')throw new DomainError('PROJECT_UNAVAILABLE','项目不可用',409,true);
       dependencies.assertContextWritable?.(value.projectId,sessionId);
       if(controls.has(sessionId)||openings.has(sessionId)||closing.has(sessionId))throw new DomainError('SESSION_BUSY','会话正在运行或切换',409,true);
       if(!dependencies.assistants)throw new DomainError('SERVICE_RESTART_REQUIRED','助手服务需要重新加载',503,true);
-      acquireSession(sessionId);try{const result=dependencies.assistants.write({scope:'project',ownerId:value.projectId,sessionId},body,etag,projectRole(value));events.agent(sessionId,{type:'context_changed'});return result;}finally{releaseSession(sessionId);}
+      acquireSession(sessionId);try{const result=dependencies.assistants.write({scope:'project',ownerId:value.projectId,sessionId},body,etag);events.agent(sessionId,{type:'context_changed'});return result;}finally{releaseSession(sessionId);}
     },
     contextFiles(sessionId:string) {
       session(sessionId);
@@ -280,7 +271,7 @@ export function createSessionExecutionService(dependencies: {
         let runtimeStarted = false;
         let writeRoot:string|null=null;
         try {
-          const input = { ...runtimeInput(value, operation === "project_write"), projectSession: true };
+          const input = { ...runtimeInput(value, operation === "project_write",true), projectSession: true };
           const before=await runtime.readTree?.(input);
           runBoundaries.set(sessionId,{runId:crypto.randomUUID(),before:before?.entries.flatMap(item=>{const entry=item.entry as {id?:unknown}|undefined;return typeof entry?.id==='string'?[entry.id]:[];})??[],complete:false});
           if(operation==='project_write'){acquireProjectWrite(input.workingDirectory);writeRoot=input.workingDirectory;}
@@ -290,7 +281,7 @@ export function createSessionExecutionService(dependencies: {
           yield metrics.started();
           const handle = runtime.getHandle(sessionId);
           if (!handle) throw new DomainError("RUNTIME_NOT_OPEN", "请先打开项目会话", 409, true);
-          runtime.setAssistant?.(handle,input.session.agentSnapshot,input.assistantContext);
+          runtime.setAssistant?.(handle,input.session.assistantConfiguration,input.assistantContext);
           timing("handle_reused");
           control.handle = handle;
           if (control.cancelRequested) {

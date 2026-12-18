@@ -1,7 +1,9 @@
+import { useIdentity } from '../../auth/login-gate';
 import {Button} from '../../components/button';
 import {SessionContextContent} from './session-context-content';
 import { flushSync } from 'react-dom';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { InspectionControlsRef } from './inspection-controls';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SessionTree } from '../../domain/models';
 function previewText(content:unknown):string {
   if(typeof content==='string')return content.replace(/\s+/g,' ').trim();
@@ -121,10 +123,33 @@ export function SessionTreeNavigator({tree,onLocate,onSelect,selected}:{tree:Ses
   </nav>;
 }
 export function SessionInspection({tree,settings,onLocate,selected,onSelect,contextBase}:{contextBase:string|null;tree:SessionTree;settings:import('react').ReactNode;onLocate:(id:string)=>void;selected:string|null;onSelect:(id:string)=>void}) {
-  const tabs=['tree','context','settings'] as const;
-  const [tab,setTab]=useState<typeof tabs[number]>('tree'),id=useId();
+  const controlsRef = useContext(InspectionControlsRef);
+  const canConfigureTools = useIdentity()?.permissions.canConfigureTools === true;
+  const labels = { tree: '会话树', context: '当前上下文', settings: 'Session 设置', tools: '工具', search: '联网搜索' };
+  type Tab = keyof typeof labels;
+  const tabs: Tab[] = ['tree', 'context', 'settings'];
+  if (canConfigureTools) tabs.push('tools');
+  tabs.push('search');
+  const [active, setTab] = useState<Tab>('tree'), id = useId();
+  const tab = tabs.includes(active) ? active : 'tree';
   useEffect(()=>{if(selected&&!tree.entries.some(item=>item.entry.id===selected))onSelect('');},[tree,selected,onSelect]);
-  return <div className="flex min-h-0 flex-1 flex-col overflow-hidden"><div role="tablist" className="flex shrink-0 border-b border-slate-200 px-4 pt-2" aria-label="会话检查内容">{tabs.map(value=><Button variant="tab" selected={tab===value} key={value} id={`${id}-${value}-tab`} type="button" role="tab" aria-selected={tab===value} aria-controls={`${id}-${value}-panel`} tabIndex={tab===value?0:-1} onClick={()=>setTab(value)} onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?tabs[0]:event.key==='End'?tabs[tabs.length-1]:tabs[(tabs.indexOf(value)+(event.key==='ArrowRight'?1:tabs.length-1))%tabs.length];setTab(next);document.getElementById(`${id}-${next}-tab`)?.focus();}} >{value==='tree'?'会话树':value==='context'?'当前上下文':'Session 设置'}</Button>)}</div><div className="relative grid min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden"><div role="tabpanel" id={`${id}-settings-panel`} aria-labelledby={`${id}-settings-tab`} tabIndex={tab==='settings'?0:-1} aria-hidden={tab!=='settings'} inert={tab!=='settings'} className={`min-h-0 overflow-auto ${tab==='settings'?'visible':'invisible'}`}><div className="space-y-5 p-5 text-sm">{settings}</div></div>{tab==='context'&&<div role="tabpanel" id={`${id}-context-panel`} aria-labelledby={`${id}-context-tab`} tabIndex={0} className="absolute inset-0 overflow-auto">{contextBase?<SessionContextContent key={contextBase} base={contextBase}/>:<p className="p-4 text-xs text-slate-500">请先选择会话。</p>}</div>}{tab==='tree'&&<div role="tabpanel" id={`${id}-tree-panel`} aria-labelledby={`${id}-tree-tab`} tabIndex={0} className="absolute inset-0 overflow-hidden"><SessionTreeNavigator tree={tree} onLocate={onLocate} selected={selected} onSelect={onSelect}/></div>}</div></div>;
+  return <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div role="tablist" className="flex shrink-0 overflow-x-auto border-b border-slate-200 px-4 pt-2" aria-label="会话检查内容">
+      {tabs.map(value => <Button variant="tab" selected={tab === value} key={value} id={`${id}-${value}-tab`} type="button"
+        role="tab" aria-selected={tab === value} aria-controls={`${id}-${value}-panel`} tabIndex={tab === value ? 0 : -1}
+        onClick={() => setTab(value)} onKeyDown={event => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+          event.preventDefault();
+          const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1]
+            : tabs[(tabs.indexOf(value) + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+          setTab(next);
+          document.getElementById(`${id}-${next}-tab`)?.focus();
+        }}>{labels[value]}</Button>)}
+    </div>
+    <div className="relative grid min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden">
+      {(tab === 'tools' || tab === 'search') && <div key={tab} ref={controlsRef} data-control={tab} role="tabpanel"
+        id={`${id}-${tab}-panel`} aria-labelledby={`${id}-${tab}-tab`} tabIndex={0} className="absolute inset-0 overflow-auto p-5" />}
+      <div role="tabpanel" id={`${id}-settings-panel`} aria-labelledby={`${id}-settings-tab`} tabIndex={tab==='settings'?0:-1} aria-hidden={tab!=='settings'} inert={tab!=='settings'} className={`min-h-0 overflow-auto ${tab==='settings'?'visible':'invisible'}`}><div className="space-y-5 p-5 text-sm">{settings}</div></div>{tab==='context'&&<div role="tabpanel" id={`${id}-context-panel`} aria-labelledby={`${id}-context-tab`} tabIndex={0} className="absolute inset-0 overflow-auto">{contextBase?<SessionContextContent key={contextBase} base={contextBase}/>:<p className="p-4 text-xs text-slate-500">请先选择会话。</p>}</div>}{tab==='tree'&&<div role="tabpanel" id={`${id}-tree-panel`} aria-labelledby={`${id}-tree-tab`} tabIndex={0} className="absolute inset-0 overflow-hidden"><SessionTreeNavigator tree={tree} onLocate={onLocate} selected={selected} onSelect={onSelect}/></div>}</div></div>;
 }
 export function locateSessionEntry(id:string) {
   const target=[...document.querySelectorAll<HTMLElement>('[data-entry-id]')].find(element=>element.dataset.entryId===id);

@@ -17,7 +17,7 @@ test('independent production Pi uses native tools, executes Python, reads attach
  const legacy=manager.appendMessage(message([{type:'toolCall',id:'old-read',name:'project_read',arguments:{path:'old.txt'}}],'toolUse'));
  manager.appendMessage({role:'toolResult',toolCallId:'old-read',toolName:'project_read',content:[{type:'text',text:'HISTORICAL_RESULT'}],isError:false,timestamp:Date.now()});
  const prefix=fs.readFileSync(nativeRef.sessionFile,'utf8');
- const input={session:{id:'native-tools',nativeRef,agentSnapshot:null,state:'idle'},workingDirectory:cwd,nativeCodingTools:true,allowProjectRead:true,allowProjectWrite:true};
+ const input={session:{id:'native-tools',nativeRef,state:'idle'},workingDirectory:cwd,nativeCodingTools:true,allowProjectRead:true,allowProjectWrite:true};
  const standard=['bash','edit','read','write'];let handle;
  function assertTools(names=standard){assert.deepEqual(handle.session.getActiveToolNames().sort(),[...names].sort());assert(!handle.session.getAllTools().some(tool=>/^(project_|bot_|coordinator_)/.test(tool.name)));if(names.length===1)assert(!handle.session.getCallableToolNames().some(name=>['bash','edit','write'].includes(name)));}
  function stream(content,reason='stop'){const s=ai.createAssistantMessageEventStream();s.push({type:'done',reason,message:message(content,reason)});s.end();return s;}
@@ -43,10 +43,10 @@ test('independent production Pi uses native tools, executes Python, reads attach
   handle.session.agent.streamFunction=()=>{assertTools(['read']);return stream([],'aborted');};
   await assert.rejects(()=>runtime.send(handle,'abort',()=>{},undefined,undefined,false),e=>e.code==='REQUEST_ABORTED');assertTools();
   await runtime.close(handle);handle=null;
-  // A role with all capability switches disabled still does not restrict independent native tools.
-  const role={agentId:'guide',contentSha256:'a'.repeat(64),definition:{instructions:'ROLE_GUIDANCE',capabilities:{readFiles:false,writeFiles:false}}};
-  handle=await runtime.restore({...input,session:{...input.session,agentSnapshot:role}});assertTools();assert.equal(handle.session.sessionId,nativeRef.sessionId);assert(handle.manager.getEntries().some(e=>e.id===legacy));
-  handle.session.agent.streamFunction=(_model,context)=>{assertTools();assert.match(ai.getCurrentSystemPrompt(context.messages),/ROLE_GUIDANCE/);return stream([{type:'text',text:'restored'}]);};
+  // Restoring with current assistant content retains independent native tools.
+  const configuration={agentId:'guide',name:'Guide',description:null,scope:'project',source:{kind:'project',projectId:'p'},promptMode:'replace',basePrompt:'CURRENT_GUIDANCE',workspaceContent:[],projectContents:[]};
+  handle=await runtime.restore({...input,session:{...input.session,assistantConfiguration:configuration}});assertTools();assert.equal(handle.session.sessionId,nativeRef.sessionId);assert(handle.manager.getEntries().some(e=>e.id===legacy));
+  handle.session.agent.streamFunction=(_model,context)=>{assertTools();assert.match(ai.getCurrentSystemPrompt(context.messages),/CURRENT_GUIDANCE/);return stream([{type:'text',text:'restored'}]);};
   await runtime.send(handle,'continue',()=>{},undefined,undefined,true);assert(fs.readFileSync(nativeRef.sessionFile,'utf8').startsWith(prefix));
  }finally{if(handle)await runtime.close(handle);fs.rmSync(root,{recursive:true,force:true});}
 });

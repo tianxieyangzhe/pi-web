@@ -49,10 +49,11 @@ test('guest project/workspace Session APIs persist only private guest rows, bind
       async createDirectory(name) { mkdirSync(join(f.root, 'users', name), { recursive: true }); return { verify() {}, async removeIfEmpty() {} }; } });
     const projects = createProjectRepository(f.db), sessions = createSessionRepository(f.db);
     const p = projects.create({ name: 'P', rootPath: f.a, kind: 'code', description: null, status: 'active' });
-    const w = f.repository.save(null, { name: 'W', projects: [{ rootPath: f.b }], defaultProjectIndex: 0 }, 'w');
+    const w = f.repository.save(null, { name: 'W', projects: [{ rootPath: f.b }] }, 'w');
     const first = await management.create(admin.cookie, { name: 'Guest A', password: '123456', projectIds: [p.id], workspaceIds: [w.id] });
     const second = await management.create(admin.cookie, { name: 'Guest B', password: '123456' });
-    const catalog = createCatalogService({ projects, agents: { list: () => [] }, mcps: { list: () => [] }, normalizeProjectRoot: value => value });
+    const { createAgentRepository } = require('../src/infrastructure/database/agent-repository.ts');
+    const catalog = createCatalogService({ projects, agents: createAgentRepository(f.db), mcps: { list: () => [] }, normalizeProjectRoot: value => value });
     const projectApi = createProjectSessionService({ projects, sessions });
     const execution = createSessionExecutionService({ projects, sessions, catalog, runtime: f.runtime });
     const as = (cookie, action) => withUserRequest(new Request('http://localhost/api', { headers: { cookie: 'user_auth=' + cookie } }), action);
@@ -81,6 +82,7 @@ test('guest project/workspace Session APIs persist only private guest rows, bind
     const openedW = await as(guest.cookie, () => f.service.open(w.id, gw.id));
     const nativeRows = f.db.prepare('SELECT * FROM guest_sessions ORDER BY scope').all();
     assert.equal(nativeRows.length, 2);
+    assert.ok(nativeRows.every(row => row.assistant_id === 'agent_default'));
     assert.ok(nativeRows.every(row => row.user_id === first.id && row.native_ref_json));
     const refs = nativeRows.map(row => JSON.parse(row.native_ref_json));
     assert.notEqual(refs[0].sessionId, refs[1].sessionId); assert.notEqual(refs[0].sessionFile, refs[1].sessionFile);

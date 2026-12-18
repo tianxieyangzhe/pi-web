@@ -150,7 +150,7 @@ export function ModelSettingsPage({ onClose }: { onClose: () => void }) {
           <label className={`${settingsLabel} sm:col-span-2`}>API Key<input className={`${settingsInput} mt-1`} type="password" name="apiKey" autoComplete="new-password" maxLength={8192} placeholder={editor.value?.hasApiKey ? '已配置，留空保留' : '可使用环境变量引用，如 $API_KEY'}/></label>
         </> : <>
           <label className={settingsLabel}>上下文容量<input className={`${settingsInput} mt-1`} type="number" min="1" name="contextWindow" defaultValue={editor.value?.contextWindow}/></label>
-          <label className={settingsLabel}>最大输出 Token<input className={`${settingsInput} mt-1`} type="number" min="1" name="maxTokens" defaultValue={editor.value?.maxTokens}/></label>
+          <label className={settingsLabel}>最大输出 Token<input className={`${settingsInput} mt-1`} type="number" min="1" name="maxTokens" defaultValue={editor.value?.maxTokens ?? 128000}/></label>
           <label className={settingsLabel}>推理能力<select className={`${settingsSelect} mt-1 appearance-auto!`} name="reasoning" defaultValue={editor.value?.reasoning === undefined ? '' : String(editor.value.reasoning)}>
             <option value="">Pi 缺省</option><option value="true">支持</option><option value="false">不支持</option>
           </select></label>

@@ -21,7 +21,7 @@ const { createUserDirectories } = require('../src/infrastructure/auth/user-direc
 const { userPasswords } = require('../src/infrastructure/auth/user-passwords.server.ts');
 const { assertUserIntegrationReady } = require('../src/application/user-development-access.ts');
 const schema = readFileSync(join(__dirname, '../src/infrastructure/database/users-schema.sql'), 'utf8');
-const baseline = ['core-schema.sql', 'role-schema.sql', 'workspace-schema.sql', 'image-schema.sql'].map(name => readFileSync(join(__dirname, '../src/infrastructure/database', name), 'utf8')).join('\n');
+const baseline = ['core-schema.sql', 'workspace-schema.sql', 'assistant-schema.sql', 'image-schema.sql'].map(name => readFileSync(join(__dirname, '../src/infrastructure/database', name), 'utf8')).join('\n');
 const password = '123456';
 const client = () => randomBytes(32).toString('base64url');
 async function fixture(t, options = {}) {
@@ -276,7 +276,7 @@ test('auth/session application API uses whole-file startup settings and ignores 
   t.after(() => rm(root, { recursive: true, force: true }));
   const local = join(root, 'local'), global = join(root, 'global');
   await mkdir(local); await mkdir(global);
-  await writeFile(join(global, 'settings.json'), JSON.stringify({ has_guest: true }));
+  await writeFile(join(global, 'settings.json'), JSON.stringify({ hasGuest: true }));
   const f = await fixture(t, { guestMode: false });
   const fromSettings = () => {
     const config = loadUserSettings(local, global);
@@ -288,14 +288,16 @@ test('auth/session application API uses whole-file startup settings and ignores 
   };
   assert.equal(fromSettings().session(null).guestMode, true);
   assert.equal(fromSettings().session(null).authenticated, false);
-  await writeFile(join(local, 'settings.json'), JSON.stringify({ has_guest: false, user_auth_secret: 123 }));
+  await writeFile(join(local, 'settings.json'), JSON.stringify({ hasGuest: false, user_auth_secret: 123 }));
   assert.equal(fromSettings().session('invalid').authenticated, true);
   await writeFile(join(local, 'settings.json'), '{}');
   assert.equal(fromSettings().session(null).guestMode, false);
-  await writeFile(join(local, 'settings.json'), '{"has_guest":true,"user_auth_secret":false}');
+  await writeFile(join(local, 'settings.json'), '{"hasGuest":true,"user_auth_secret":false}');
   assert.equal(fromSettings().session(null).guestMode, true);
-  await writeFile(join(local, 'settings.json'), '{"has_guest":"false"}');
-  assert.throws(() => fromSettings().session(null), { code: 'USER_CONFIGURATION_ERROR' });
+  for (const settings of [{hasGuest:'false'},{hasGuest:null},{hasGuest:1},{has_guest:true},{has_guest:false},{has_guest:true,hasGuest:true}]) {
+    await writeFile(join(local, 'settings.json'), JSON.stringify(settings));
+    assert.throws(() => fromSettings().session(null), { code: 'USER_CONFIGURATION_ERROR' });
+  }
 });
 
 test('users API: resource allocation serialized, existing directories never adopted, data preserved', async t => {
@@ -409,7 +411,7 @@ test('startup register resets temporary user facts before auth/session HTTP and 
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'runtime', 'database'), { recursive: true });
   await mkdir(join(root, '.data'));
-  for (const name of ['core-schema.sql', 'role-schema.sql', 'workspace-schema.sql', 'image-schema.sql', 'image-schema-v1.sql', 'users-schema.sql', 'guest-sessions-schema.sql']) {
+  for (const name of ['core-schema.sql', 'workspace-schema.sql', 'assistant-schema.sql', 'image-schema.sql', 'image-schema-v1.sql', 'users-schema.sql', 'guest-sessions-schema.sql']) {
     await copyFile(join(__dirname, '../src/infrastructure/database', name), join(root, 'runtime/database', name));
   }
   await writeFile(join(root, 'settings.json'), '{}');

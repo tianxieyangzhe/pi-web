@@ -1,9 +1,8 @@
 import { sessionArchiveStore } from '@/infrastructure/sessions/session-archive.server';
 import { guardUserService, userAuthorizationVersion } from '@/application/user-actor';
-import {projectRulesStore} from '@/infrastructure/agents/project-rules-store.server';
 import {projectRepository} from '@/infrastructure/database/project-repository.server';
 import { createSessionAssistantAccess } from "@/application/session-assistant-service";
-import { sessionAssistantStore } from "@/infrastructure/agents/session-assistant-store.server";
+import {createSessionAssistantStore} from "@/infrastructure/database/session-assistant-repository";
 import { agentRepository } from "@/infrastructure/database/agent-repository.server";
 import "server-only";
 import { createSessionFileService } from "@/application/session-file-service";
@@ -23,7 +22,7 @@ import { readWorkspaceFile, downloadWorkspaceFile, openWorkspaceFile } from '@/i
 import { DomainError } from '@/domain/errors';
 function create() {
   const repository=createWorkspaceRepository(database);
-  const service = createWorkspaceService({archives:sessionArchiveStore,prepareTools:prepareToolRun,projectRules:projectRulesStore,findProject:id=>projectRepository.get(id),assistants:createSessionAssistantAccess(sessionAssistantStore,(id,revision,hash)=>agentRepository.getVersion(id,revision,hash),(identity,agent)=>{const definition=agent.definition;if(definition?.format===4&&definition.source?.kind==='project'){const current=repository.get(identity.ownerId),source=projectRepository.get(definition.source.projectId);if(!current||!source||!current.projects.some(p=>p.id===source.id||p.rootPath===source.rootPath))throw new DomainError('ROLE_BINDING_INVALID','助手项目不属于当前工作区',409,true);}if(definition?.scope==='workspace'){const current=repository.get(identity.ownerId);if(!current||(definition.source?.kind==='workspace'&&definition.source.projectIds?.some(id=>!current.projects.some(item=>item.id===id)))||definition.projects?.some(p=>!current?.projects.some(item=>item.id===p.id)))throw new DomainError('ROLE_BINDING_INVALID','助手项目已不属于当前工作区',409,true);}}),contextFiles:sessionContextFiles,assertWritable:assertSchemaCompatible,
+  const service = createWorkspaceService({archives:sessionArchiveStore,prepareTools:prepareToolRun,findProject:id=>projectRepository.get(id),assistants:createSessionAssistantAccess(createSessionAssistantStore(database,assertSchemaCompatible),id=>agentRepository.get(id)),contextFiles:sessionContextFiles,assertWritable:assertSchemaCompatible,
     readContextFile:(workspaceId,reference)=>{
       const project=repository.get(workspaceId)?.projects.find(item=>item.id===reference.projectId);
       if(!project)throw new DomainError('REFERENCE_OUTSIDE_SCOPE','参考项目不属于当前工作区',403,true);
@@ -37,5 +36,5 @@ function create() {
   }});
   return Object.assign(service, { userAuthorizationVersion });
 }
-const globalState=globalThis as typeof globalThis & {__workspaceServicesWithoutJournalV1?:ReturnType<typeof create>};
-export const workspaceServices=guardUserService(globalState.__workspaceServicesWithoutJournalV1??=create());
+const globalState=globalThis as typeof globalThis & {__workspaceServicesWithoutProjectRulesV2?:ReturnType<typeof create>};
+export const workspaceServices=guardUserService(globalState.__workspaceServicesWithoutProjectRulesV2??=create());

@@ -1,5 +1,4 @@
 import { createSessionOrganization } from './session-organization-service';
-import { isRoleSnapshot, snapshotReference } from '@/domain/agent-definition';
 import { DomainError } from '@/domain/errors';
 import type { Session, JsonObject } from '@/domain/models';
 import type { SessionActions, ActionName } from '@/domain/session-tools';
@@ -16,13 +15,12 @@ export function exactFields(body: Record<string,unknown>, allowed: string[]) {
   if(Object.keys(body).some(key=>!allowed.includes(key)))throw new DomainError('INVALID_INPUT','请求包含不支持的字段',400,true);
 }
 export function parseSessionCreation(body: Record<string,unknown>) {
-  exactFields(body,['agentId','purpose']);
-  if(body.agentId!==undefined&&(typeof body.agentId!=='string'||!body.agentId.trim())||body.purpose!==undefined&&(typeof body.purpose!=='string'||Array.from(body.purpose).length>500))throw new DomainError('INVALID_INPUT','会话创建参数无效',400,true);
-  return { agentId: typeof body.agentId==='string'?body.agentId.trim():null, purpose: typeof body.purpose==='string'?body.purpose.trim():'' };
+  exactFields(body,['assistantId','purpose']);
+  if(body.assistantId!==undefined&&(typeof body.assistantId!=='string'||!body.assistantId.trim())||body.purpose!==undefined&&(typeof body.purpose!=='string'||Array.from(body.purpose).length>500))throw new DomainError('INVALID_INPUT','会话创建参数无效',400,true);
+  return { agentId: typeof body.assistantId==='string'?body.assistantId.trim():null, purpose: typeof body.purpose==='string'?body.purpose.trim():'' };
 }
 export function createProjectSessionService(dependencies: {
   projects: ProjectRepositoryPort; sessions: SessionRepositoryPort;
-  role?: (agentId: string, projectId: string) => import('@/domain/models').AgentSnapshot;
   archives?:import('./ports/session-archive').SessionArchiveStore;
   openHistory?:import('./ports/session-open-history').SessionOpenHistory;
   preview?:(session:Session)=>import('@/domain/session-preview').SessionPreview;
@@ -53,25 +51,21 @@ export function createProjectSessionService(dependencies: {
       else if(!active)reason='PROJECT_UNAVAILABLE';
       else if(['send','switchModel','compact'].includes(name)&&!lease)reason='RUNTIME_NOT_OPEN';
       else if(name==='send'&&value.state==='unavailable')reason='MODEL_UNAVAILABLE';
-      else if(name==='adoptAgent'&&!value.agentId)reason='ROLE_BINDING_INVALID';
       return {allowed:reason===null,reason};
     };
-    const names:ActionName[]=['send','steer','interrupt','end','restore','delete','compact','cancelCompaction','switchModel','fork','export','adoptAgent'];
-    const snapshot=value.agentSnapshot;
-    const safeSnapshot=snapshot&&isRoleSnapshot(snapshot)?snapshotReference(snapshot):snapshot?{agentId:value.agentId!,revision:snapshot.revision,legacy:true as const}:null;
-    const persisted={id:value.id,projectId:value.projectId,purpose:value.purpose,agentId:value.agentId,agentSnapshot:safeSnapshot,status:lease?'open' as const:'closed' as const,createdAt:value.createdAt,updatedAt:value.updatedAt};
+    const names:ActionName[]=['send','steer','interrupt','end','restore','delete','compact','cancelCompaction','switchModel','fork','export'];
+    const persisted={id:value.id,projectId:value.projectId,purpose:value.purpose,agentId:value.agentId,status:lease?'open' as const:'closed' as const,createdAt:value.createdAt,updatedAt:value.updatedAt};
     const {status:_,...facts}=persisted;
     return {...persisted,...organization.view(value.projectId,value),lastOpenedAt:dependencies.openHistory?.get({scope:'project',ownerId:value.projectId,sessionId:value.id})??null,...(dependencies.preview?.(value)??{lastUserInput:null,lastActivityAt:value.createdAt,previewUnavailable:false}),writeETag:'"'+hash(canonical(facts))+'"',allowedActions:Object.fromEntries(names.map(name=>[name,permission(name)])) as SessionActions};
   }
   function createRecord(projectId:string,body:Record<string,unknown>,key:string) {
-    const value=project(projectId,true),input=parseSessionCreation(body),id=createdSessionId(projectId,key);
-    if(projectId===RECENT_PROJECT_ID&&!input.agentId)input.agentId=PLAIN_ASSISTANT_ID;
+    project(projectId,true);const input=parseSessionCreation(body),id=createdSessionId(projectId,key);
+    if(!input.agentId)input.agentId=projectId===RECENT_PROJECT_ID?PLAIN_ASSISTANT_ID:'agent_default';
     if(dependencies.writable?.()===false)throw new DomainError('SCHEMA_INCOMPATIBLE','旧数据库只读，升级需要另行授权',409,true);
     const token=operationIdentity(projectId,id,'create',key),digest=hash(canonical(input));
     const existing=sessions.get(id);
     if(existing){if(existing.createRequestKeyHash!==token||existing.createRequestSha256!==digest)throw new DomainError('IDEMPOTENCY_CONFLICT','创建请求内容冲突',409,true);return present(existing);}
-    const role=input.agentId&&dependencies.role?dependencies.role(input.agentId,value.id):null;
-    return present(sessions.create({projectId,purpose:input.purpose,agentId:input.agentId,agentSnapshot:role,mcpIds:[],mcpSnapshots:[],stableId:id,createRequestKeyHash:token,createRequestSha256:digest}));
+    return present(sessions.create({projectId,purpose:input.purpose,agentId:input.agentId,mcpIds:[],mcpSnapshots:[],stableId:id,createRequestKeyHash:token,createRequestSha256:digest}));
   }
 
   return {

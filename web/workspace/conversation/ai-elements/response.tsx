@@ -1,9 +1,11 @@
 import { memo, createContext, useContext, type ReactNode } from "react";
+import { protectHtml, renderHtml } from './response-html';
 import { ResponseImage } from './response-image';
+import { CopyCodeButton } from './copy-code-button';
 import katex from "katex";
 import { protectMath, type Formula } from "./math";
 
-type InlineToken = { kind: "text" | "code" | "strong" | "emphasis" | "strike" | "link" | "image" | "math"; value: string; href?: string };
+type InlineToken = { kind: "html" | "text" | "code" | "strong" | "emphasis" | "strike" | "link" | "image" | "math"; value: string; href?: string };
 
 function MathFormula({ formula }: { formula: Formula }) {
   const original = <span className="whitespace-pre-wrap">{formula.source}</span>;
@@ -38,10 +40,12 @@ function isSafeHref(href: string) {
 }
 
 const ShowImages = createContext(false);
+const emptyFragments: ReturnType<typeof protectHtml>['fragments'] = new Map();
+const HtmlFragments = createContext(emptyFragments);
 
 function tokenizeInline(value: string, showImages: boolean): InlineToken[] {
   const tokens: InlineToken[] = [];
-  const pattern = /(\uE000mathx*\d+\uE001|`[^`]+`|!?\[[^\]]*\]\((?:<[^<>\r\n]+>|[^\s)]+)(?:[ \t]+[^)\r\n]*)?\)|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*|_[^_]+_)/g;
+  const pattern = /(\uE000htmlx*[bi]\d+\uE001|\uE000mathx*\d+\uE001|`[^`]+`|!?\[[^\]]*\]\((?:<[^<>\r\n]+>|[^\s)]+)(?:[ \t]+[^)\r\n]*)?\)|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*|_[^_]+_)/g;
   let cursor = 0;
 
   for (const match of value.matchAll(pattern)) {
@@ -49,7 +53,9 @@ function tokenizeInline(value: string, showImages: boolean): InlineToken[] {
     const start = match.index ?? cursor;
     if (start > cursor) tokens.push({ kind: "text", value: value.slice(cursor, start) });
 
-    if (token.startsWith("\uE000")) {
+    if (token.startsWith("\uE000html")) {
+      tokens.push({ kind: 'html', value: token });
+    } else if (token.startsWith("\uE000")) {
       tokens.push({ kind: "math", value: token });
     } else if (token.startsWith("`")) {
       tokens.push({ kind: "code", value: token.slice(1, -1) });
@@ -79,8 +85,17 @@ function tokenizeInline(value: string, showImages: boolean): InlineToken[] {
 function InlineMarkdown({ value, formulas, insideLink = false }: { value: string; formulas: Map<string, Formula>; insideLink?: boolean }) {
   const nodes: ReactNode[] = [];
   const showImages = useContext(ShowImages);
+  const fragments = useContext(HtmlFragments);
   tokenizeInline(value, showImages).forEach((token, index) => {
-    if (token.kind === "math") {
+    if (token.kind === 'html') {
+      const element = fragments.get(token.value);
+      if (!element) { nodes.push(token.value); return; }
+      const literal = (text: string) => text.replace(/\uE000mathx*\d+\uE001/g, key => formulas.get(key)?.source ?? key);
+      nodes.push(<HtmlFragments.Provider key={index} value={emptyFragments}>{renderHtml(element, {
+        showImages, insideLink, safeHref: isSafeHref, literal,
+        text: (text, linked, key) => <InlineMarkdown key={key} value={text} formulas={formulas} insideLink={linked} />,
+      })}</HtmlFragments.Provider>);
+    } else if (token.kind === "math") {
       const formula = formulas.get(token.value);
       nodes.push(formula ? <MathFormula key={index} formula={formula} /> : token.value);
     }
@@ -133,7 +148,14 @@ function renderBlocks(source: string, prefix: string, formulas: Map<string, Form
       index += 1;
       while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) codeLines.push(lines[index++]);
       if (index < lines.length) index += 1;
-      blocks.push(<div className="min-w-0 max-w-full overflow-x-auto overflow-y-hidden rounded-lg border border-[#e2e9f4] bg-[#f6f8fc]" key={`${prefix}-${blocks.length}`}><pre className="m-0 min-w-max whitespace-pre p-3 font-mono text-xs leading-5 text-[#29364c] [overflow-wrap:normal]"><code className={`block [font:inherit]${fence[1] ? ` language-${fence[1]}` : ""}`}>{codeLines.join("\n")}</code></pre></div>);
+      const code = codeLines.join("\n");
+      const shell = /^(?:bash|sh|shell|zsh|fish|console|cmd|bat|powershell|pwsh|terminal)$/i.test(fence[1]);
+      blocks.push(<div className="flex min-w-0 max-w-full items-start rounded-lg border border-[#e2e9f4] bg-[#f6f8fc]" key={`${prefix}-${blocks.length}`}>
+        <div className="min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
+          <pre className="m-0 min-w-max whitespace-pre p-3 font-mono text-xs leading-5 text-[#29364c] [overflow-wrap:normal]"><code className={`block [font:inherit]${fence[1] ? ` language-${fence[1]}` : ""}`}>{code}</code></pre>
+        </div>
+        <CopyCodeButton text={code} label={shell ? '复制命令' : '复制代码'} />
+      </div>);
       continue;
     }
 
@@ -193,7 +215,9 @@ function renderBlocks(source: string, prefix: string, formulas: Map<string, Form
 
     const paragraph: string[] = [];
     while (index < lines.length && lines[index].trim() && !(paragraph.length > 0 && isBlockStart(lines, index))) paragraph.push(lines[index++]);
-    blocks.push(<p className="m-0" key={`${prefix}-${blocks.length}`}><InlineMarkdown value={paragraph.join("\n")} formulas={formulas} /></p>);
+    const value = paragraph.join("\n");
+    const Container = /\uE000htmlx*b\d+\uE001/.test(value) ? 'div' : 'p';
+    blocks.push(<Container className="m-0" key={`${prefix}-${blocks.length}`}><InlineMarkdown value={value} formulas={formulas} /></Container>);
   }
 
   return blocks;
@@ -201,5 +225,6 @@ function renderBlocks(source: string, prefix: string, formulas: Map<string, Form
 
 export const Response = memo(function Response({ children, className = "", showImages = false }: { children: string; className?: string; showImages?: boolean }) {
   const { text, formulas } = protectMath(children.replace(/\r\n?/g, "\n"));
-  return <div className={`markdown-response grid min-w-0 gap-2.5 break-words whitespace-normal [&>*]:min-w-0 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 ${className}`.trim()}><ShowImages.Provider value={showImages}>{renderBlocks(text, "response", formulas)}</ShowImages.Provider></div>;
+  const html = protectHtml(text);
+  return <div className={`markdown-response grid min-w-0 gap-2.5 break-words whitespace-normal [&>*]:min-w-0 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 ${className}`.trim()}><ShowImages.Provider value={showImages}><HtmlFragments.Provider value={html.fragments}>{renderBlocks(html.text, "response", formulas)}</HtmlFragments.Provider></ShowImages.Provider></div>;
 });

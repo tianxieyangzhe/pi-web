@@ -10,6 +10,6 @@ export type SessionModelView = {
   canSwitch: boolean;
   unavailableReason: string | null;
 };
-export type SessionOperation = 'create'|'open'|'restore'|'message'|'steer'|'switch-model'|'compact'|'compact-cancel'|'clear-context'|'interrupt'|'end'|'adopt-agent'|'fork'|'recover';
-export type ActionName = 'send'|'steer'|'interrupt'|'end'|'restore'|'delete'|'compact'|'cancelCompaction'|'switchModel'|'fork'|'export'|'adoptAgent';
+export type SessionOperation = 'create'|'open'|'restore'|'message'|'steer'|'switch-model'|'compact'|'compact-cancel'|'clear-context'|'interrupt'|'end'|'fork'|'recover';
+export type ActionName = 'send'|'steer'|'interrupt'|'end'|'restore'|'delete'|'compact'|'cancelCompaction'|'switchModel'|'fork'|'export';
 export type SessionActions = Record<ActionName, { allowed: boolean; reason: string|null }>;

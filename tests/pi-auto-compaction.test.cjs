@@ -13,7 +13,7 @@ test('Project and Workspace use Pi default automatic compaction through send, na
   const manager=initializeSession('auto-'+workspace,root,root);
   for(let i=0;i<12;i++)manager.appendMessage({role:'user',content:`history ${i} `+'long original history '.repeat(3000),timestamp:Date.now()});
   const nativeRef={kind:'pi',sessionId:manager.getSessionId(),sessionFile:manager.getSessionFile(),cwd:root};
-  const input={session:{id:'auto-'+workspace,nativeRef,agentSnapshot:null,state:'idle'},workingDirectory:root,nativeCodingTools:true,allowProjectRead:true,allowProjectWrite:true,...(workspace?{workspace:{id:'w',defaultProjectId:'p',projects:[],prompt:'test'}}:{})};
+  const input={session:{id:'auto-'+workspace,nativeRef,state:'idle'},workingDirectory:root,nativeCodingTools:true,allowProjectRead:true,allowProjectWrite:true,...(workspace?{workspace:{id:'w',defaultProjectId:'p',projects:[],prompt:'test'}}:{})};
   let handle=await runtime.restore(input);try{
    assert.deepEqual(handle.session.settingsManager.getCompactionSettings(),defaults);assert.equal((await runtime.inspect(input)).autoCompactionEnabled,true);assert.equal(runtime.getHandle(input.session.id,input),handle);
    let calls=0;const events=[];

@@ -1,4 +1,3 @@
-import { xmlText } from "@/domain/assistant-document";
 import { createToolSearchScope, toolSearchNames } from "./tool-search-scope";
 import { toolSearchConfiguration, type ToolSearchDependencies } from "./tool-search-client";
 import { createServerWebSearchScope, assertServerWebSearch } from "./server-web-search";
@@ -10,7 +9,7 @@ import { sessionContextFiles } from "@/infrastructure/references/session-context
 type ContextSnapshot = { documents:Array<{path:string;content:string}> };
 import { createMessageReferenceScope } from "./message-reference-scope.server";
 import {sameRuntimeConfiguration} from "@/domain/runtime-configuration";
-import {isRoleSnapshot} from "@/domain/agent-definition";
+import {projectAssistantMessages,effectiveAssistantPrompt,createAssistantPromptReader} from "./assistant-prompt.server";
 import type {PiContextPort} from "@/application/ports/pi-context";
 import type {
   AgentEvent,
@@ -68,6 +67,7 @@ type Handle = {
   isProjectSession: boolean;
   input: SessionRuntimeInput;
   refreshContext:()=>ContextSnapshot;
+  readDefaultPrompt:()=>string;
   promptDirty?:boolean;
   contextFingerprint?:string;
   useConfiguration:(configuration:Awaited<ReturnType<typeof loadModelConfiguration>>)=>void;
@@ -160,20 +160,10 @@ export function extractPublicSummary(value: string): { summary?: string; text: s
   };
 }
 
-function hasEmptyPrompt(input:SessionRuntimeInput){const agent=input.session.agentSnapshot;return isRoleSnapshot(agent)&&agent.definition.systemPromptMode==='empty';}
-
-function loaderFor(input: SessionRuntimeInput, referenceScope: ReturnType<typeof createMessageReferenceScope>, searchScope: ReturnType<typeof createServerWebSearchScope>, toolSearchScope: ReturnType<typeof createToolSearchScope>, configureTools: (pi: ExtensionAPI) => void): DefaultResourceLoader {
-  const loader = new DefaultResourceLoader({noExtensions:true,extensionFactories:[referenceScope.extension,searchScope.extension,toolSearchScope.extension,configureTools],noSkills:true,noContextFiles:true,noPromptTemplates:true,cwd:input.workingDirectory,agentDir:getAgentDir(),additionalSkillPaths:[],systemPromptOverride:()=>undefined,appendSystemPrompt:[]});
-  // Explicit selection is authoritative; do not discover project/global SYSTEM.md.
-  loader.getSystemPrompt=()=>{const agent=input.session.agentSnapshot;return isRoleSnapshot(agent)?agent.definition.systemPrompt||undefined:undefined;};
-  loader.getAppendSystemPrompt=()=>{
-    if(hasEmptyPrompt(input))return [];
-    const agent=input.session.agentSnapshot,definition=isRoleSnapshot(agent)?agent.definition:null;
-    const rule=definition?.projects?.[0];
-    const projectContext=!input.workspace&&input.assistantContext?input.assistantContext.prompt:!input.workspace&&rule?`<project id="${xmlText(input.session.projectId)}" name="${xmlText(input.projectName??rule.name)}">\n<cwd>${xmlText(input.workingDirectory)}</cwd>\n<rules>${xmlText(rule.rules)}</rules>\n</project>`:'';
-    return [requestScopeInstructions,...(input.workspace?[input.workspace.prompt]:input.nativeCodingTools?['本会话使用Pi原生read、bash、edit、write工具；以本轮实际声明的工具为准；可通过bash调用部署已有的Python环境，不擅自安装依赖。项目目录为cwd，不是文件系统沙箱；上传附件原件保持只读，编辑结果另存。']:[]),...(definition?.instructions?[definition.instructions]:[]),...(projectContext?[projectContext]:[]),...(input.callerContext?[input.callerContext]:[])];
-  };
-  return loader;
+function promptBehavior(input:SessionRuntimeInput){return [requestScopeInstructions,input.callerContext??''].filter(Boolean).join('\n\n');}
+function loaderFor(input:SessionRuntimeInput,referenceScope:ReturnType<typeof createMessageReferenceScope>,searchScope:ReturnType<typeof createServerWebSearchScope>,toolSearchScope:ReturnType<typeof createToolSearchScope>,configureTools:(pi:ExtensionAPI)=>void):DefaultResourceLoader{
+ const loader=new DefaultResourceLoader({noExtensions:true,extensionFactories:[referenceScope.extension,searchScope.extension,toolSearchScope.extension,configureTools],noSkills:true,noContextFiles:true,noPromptTemplates:true,cwd:input.workingDirectory,agentDir:getAgentDir(),additionalSkillPaths:[],systemPromptOverride:()=>undefined,appendSystemPrompt:[]});
+ loader.getSystemPrompt=()=>undefined;loader.getAppendSystemPrompt=()=>[];return loader;
 }
 
 function mapEvent(
@@ -254,11 +244,12 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
   private readonly handles = new Map<string, Handle>();
   private readonly previews = new Map<string, { fingerprint: string; value: SessionPreview }>();
 
-  setAssistant(handle:object,assistant:SessionRuntimeInput["session"]["agentSnapshot"],context?:SessionRuntimeInput['assistantContext']){const h=handle as Handle;if(JSON.stringify(h.input.session.agentSnapshot)!==JSON.stringify(assistant)||h.input.assistantContext?.key!==context?.key){h.input.session.agentSnapshot=assistant;h.input.assistantContext=context;h.promptDirty=true;}}
+  setAssistant(handle:object,assistant:SessionRuntimeInput["session"]["assistantConfiguration"],context?:SessionRuntimeInput['assistantContext']){const h=handle as Handle;if(JSON.stringify(h.input.session.assistantConfiguration)!==JSON.stringify(assistant)||h.input.assistantContext?.key!==context?.key){h.input.session.assistantConfiguration=assistant;h.input.assistantContext=context;h.promptDirty=true;}}
 
   private configuredModel() { return this.modelSource(); }
 
   private async create(input: SessionRuntimeInput, manager: SessionManager): Promise<Handle> {
+    const readPrompt=await createAssistantPromptReader();
     const referenceScope = createMessageReferenceScope();
     const searchScope = createServerWebSearchScope();
     const toolSearchScope = createToolSearchScope(this.toolSearchDependencies);
@@ -275,7 +266,16 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     };
     const loader = loaderFor(input, referenceScope, searchScope, toolSearchScope, pi => {
       extension = pi;
-      pi.on('before_agent_start',event=>{if(hasEmptyPrompt(input))event.systemPromptOptions.forceSystemPrompt='';});
+      pi.on('before_provider_request', (event, ctx) => {
+        if (ctx.thinkingLevel !== 'off' || !event.payload || typeof event.payload !== 'object') return;
+        const key = ctx.model?.api === 'openai-responses' ? 'reasoning'
+          : ctx.model?.api === 'openai-completions' ? 'reasoning_effort' : null;
+        if (!key || !Object.hasOwn(event.payload, key)) return;
+        const payload = { ...event.payload } as Record<string, unknown>;
+        delete payload[key];
+        return payload;
+      });
+      pi.on('context_with_system',event=>({messages:projectAssistantMessages(event.messages,input.session.assistantConfiguration,input.assistantContext?.prompt??input.workspace?.prompt??'',promptBehavior(input))}));
       registerDocumentTools(pi, input.workingDirectory, sessionFilesRoot);
     });
     let context = this.contextFilesSource(input.session.id);
@@ -316,6 +316,7 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
       input,
       contextFingerprint:JSON.stringify(context),
       refreshContext:()=>{context=this.contextFilesSource(input.session.id);return context;},
+      readDefaultPrompt:()=>readPrompt(result.session.extensionRunner.createCommandContext().getSystemPromptOptions(),input.session.assistantConfiguration,input.assistantContext?.prompt??input.workspace?.prompt??'',promptBehavior(input)),
       useConfiguration:configuration=>{currentConfiguration=configuration;},
     };
   }
@@ -652,7 +653,7 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
       readAt:new Date().toISOString(),
       activity:session.isCompacting?'compacting':session.isIdle?'idle':'running',
       // SDK's getter rebuilds its default when forceSystemPrompt is an empty string.
-      systemPrompt:hasEmptyPrompt(handle.input)?'':session.systemPrompt,
+      systemPrompt:effectiveAssistantPrompt(session.messages,handle.input.session.assistantConfiguration,handle.input.assistantContext?.prompt??handle.input.workspace?.prompt??'',promptBehavior(handle.input),handle.readDefaultPrompt),
       messages:session.messages,
       tools:session.state.tools.map(tool=>({name:tool.name,description:tool.description,parameters:tool.parameters})),
     });

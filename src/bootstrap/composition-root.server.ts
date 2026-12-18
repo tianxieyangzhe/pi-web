@@ -1,18 +1,11 @@
+import {createSessionAssistantStore} from "@/infrastructure/database/session-assistant-repository";
+import {database} from "@/infrastructure/database/database.server";
 import { sessionArchiveStore } from '@/infrastructure/sessions/session-archive.server';
-import {projectRulesStore} from '@/infrastructure/agents/project-rules-store.server';
 import { createSessionAssistantAccess } from "@/application/session-assistant-service";
-import { sessionAssistantStore } from "@/infrastructure/agents/session-assistant-store.server";
-import { resolveAssistantSource } from "@/infrastructure/agents/assistant-sources.server";
 import { guardUserService, userAuthorizationVersion } from '@/application/user-actor';
 import {sessionLocks} from '@/application/session-lock';
 import {DomainError} from '@/domain/errors';
-import { generationSkills } from "@/infrastructure/agents/generation-skills.server";
-import {createUnifiedAssistantService} from '@/application/unified-assistant-service';
-import { createAgentPreparationService } from "@/application/agent-service";
-import { collectAgentMaterials } from "@/infrastructure/projects/agent-materials.server";
-import { generateAgentDefinition } from "@/infrastructure/pi/agent-generation.server";
 import "server-only";
-import { requireRole } from "@/domain/agent-definition";
 import { createCatalogService } from "@/application/catalog-service";
 import { createSessionExecutionService } from "@/application/session-execution-service";
 import {sessionOpenHistory} from "@/infrastructure/sessions/session-open-history.server";
@@ -30,17 +23,15 @@ import { normalizeProjectRoot } from "@/infrastructure/projects/project-path.ser
 import { resolveProjectReference, readProjectBytes } from "@/infrastructure/projects/project-files.server";
 import { sessionContextFiles } from "@/infrastructure/references/session-context-files.server";
 function createServices() {
-  const assistants=createSessionAssistantAccess(sessionAssistantStore,(id,revision,hash)=>agentRepository.getVersion(id,revision,hash));
+  const assistants=createSessionAssistantAccess(createSessionAssistantStore(database,assertSchemaCompatible),id=>agentRepository.get(id));
   const catalog = createCatalogService({
-    resolveAssistantSource,
-    validateAssistant:definition=>{if((definition.format===3||definition.format===4)&&definition.source){const actual=resolveAssistantSource(definition.source);if(definition.projects?.some(p=>!actual.some(a=>a.id===p.id&&a.name===p.name)))throw new DomainError("INVALID_ROLE","项目规则身份与来源不一致",422,true);}},
     projects: projectRepository,
     mcps: mcpRepository,
     agents: agentRepository,
     normalizeProjectRoot,
     assertProjectMutable(id){for(const session of sessionRepository.listForProject(id)){if(execution.hasLease(session.id)||sessionLocks.has(session.id)||['starting','running','interrupting'].includes(session.state))throw new DomainError('SESSION_BUSY','项目仍有打开或活动操作',409,true);}}
   });
-  const execution = createSessionExecutionService({projectRules:projectRulesStore,assistants,openHistory:sessionOpenHistory,
+  const execution = createSessionExecutionService({assistants,openHistory:sessionOpenHistory,
     contextFiles:sessionContextFiles,
     assertContextWritable:(projectId,id)=>{assertSchemaCompatible();},
     readContextFile:reference=>{
@@ -56,15 +47,10 @@ function createServices() {
   });
   let sessionTools: ReturnType<typeof createSessionToolsService>;
   const nativeContext = createNativeContextService({changed:id=>execution.events.agent(id,{type:"context_changed"}),sessions:sessionRepository,projects:projectRepository,runtime:piSessionRuntime,assertWritable:assertSchemaCompatible,assertLease:execution.assertLease});
-  const projectSessions = createProjectSessionService({archives:sessionArchiveStore,openHistory:sessionOpenHistory,preview:value=>piSessionRuntime.preview(value),projects:projectRepository,sessions:sessionRepository,role:(id,p)=>requireRole(catalog.getAgent(id),"project",p),hasLease:execution.hasLease,operationRunning:id=>(sessionTools?.running(id)??false)||nativeContext.running(id),writable:()=>schemaCompatible,releaseHandle:id=>execution.close(id)});
+  const projectSessions = createProjectSessionService({archives:sessionArchiveStore,openHistory:sessionOpenHistory,preview:value=>piSessionRuntime.preview(value),projects:projectRepository,sessions:sessionRepository,hasLease:execution.hasLease,operationRunning:id=>(sessionTools?.running(id)??false)||nativeContext.running(id),writable:()=>schemaCompatible,releaseHandle:id=>execution.close(id)});
   sessionTools = createSessionToolsService({prepareTools:prepareToolRun,sessions:sessionRepository,projects:projectRepository,runtime:piSessionRuntime,execution,assertWritable:assertSchemaCompatible,present:projectSessions.present,catalog,externalRunning:nativeContext.running});
   return {
     userAuthorizationVersion,
-    agentPreparation: createUnifiedAssistantService(createAgentPreparationService({
-      skills: generationSkills,
-      resolveSource: resolveAssistantSource,
-      generate: generateAgentDefinition
-    }),source=>{resolveAssistantSource(source);}),
     catalog,
     sessionTools,
     execution,
@@ -73,6 +59,15 @@ function createServices() {
   };
 }
 const state = globalThis as typeof globalThis & {
-  __sessionServicesWithoutJournalV1?: ReturnType<typeof createServices>;
+  __sessionServicesWithoutProjectRulesV2?: ReturnType<typeof createServices>;
 };
-export const services = guardUserService(state.__sessionServicesWithoutJournalV1 ??= createServices());
+const currentServices = state.__sessionServicesWithoutProjectRulesV2 ??= createServices();
+// Keep active execution/lease state across HMR, but refresh stateless catalog rules.
+Object.assign(currentServices.catalog, createCatalogService({
+  projects: projectRepository,
+  mcps: mcpRepository,
+  agents: agentRepository,
+  normalizeProjectRoot,
+  assertProjectMutable(id){for(const session of sessionRepository.listForProject(id)){if(currentServices.execution.hasLease(session.id)||sessionLocks.has(session.id)||['starting','running','interrupting'].includes(session.state))throw new DomainError('SESSION_BUSY','项目仍有打开或活动操作',409,true);}}
+}));
+export const services = guardUserService(currentServices);

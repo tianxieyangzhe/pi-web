@@ -15,7 +15,7 @@ test('production runtime restores exact native identity, uses native coding tool
  const runtime=new PiSessionRuntime(async()=>({runtime:modelRuntime,model:modelRuntime.getModel('fake','fake')}));
  const manager=initializeSession('fixture',a,root);const nativeRef={kind:'pi',sessionId:manager.getSessionId(),sessionFile:manager.getSessionFile(),cwd:a};
  const w={id:'w',name:'Work',projects:[{id:'a',workspaceId:'w',name:'a',rootPath:a},{id:'b',workspaceId:'w',name:'b',rootPath:b}]};
- const input={session:{id:'s',nativeRef,agentSnapshot:null,state:'idle'},workingDirectory:a,allowProjectRead:true,allowProjectWrite:true,nativeCodingTools:true,workspace:{...w,defaultProjectId:'a',prompt:workspacePrompt(w,'a')}};
+ const input={session:{id:'s',nativeRef,state:'idle'},workingDirectory:a,allowProjectRead:true,allowProjectWrite:true,nativeCodingTools:true,workspace:{...w,defaultProjectId:'a',prompt:workspacePrompt(w,'a')}};
  let handle;
  try{
   handle=await runtime.restore(input);assert.equal(handle.session.sessionId,nativeRef.sessionId);assert.equal(handle.session.sessionFile,nativeRef.sessionFile);

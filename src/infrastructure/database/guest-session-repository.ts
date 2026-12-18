@@ -1,3 +1,4 @@
+import {sessionAssistantId, validateSessionAssistant} from './session-assistant-repository';
 import { reorderSessionRows } from './reorder-sessions';
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
@@ -9,7 +10,6 @@ import type { WorkspaceSession } from '@/domain/workspace';
 import { digest } from '@/domain/workspace';
 import { currentIdentity, assertVisibleProject, assertVisibleWorkspace } from '@/application/user-actor';
 import { observeRepository } from '@/application/application-changes';
-import { hydrateAgentSnapshot, serializeAgentSnapshot } from './agent-snapshot.server';
 import { assertGuestSessionSchema } from './guest-session-schema';
 
 type Row = Record<string, unknown>;
@@ -41,7 +41,7 @@ export function withGuestProjectSessions(base: SessionRepositoryPort, db: Databa
   function map(row: Row): Session {
     const nativeRef = row.native_ref_json ? JSON.parse(String(row.native_ref_json)) : null;
     return { id: String(row.id), projectId: String(row.project_id), purpose: String(row.purpose),
-      agentId: row.agent_id as string | null, agentSnapshot: row.agent_snapshot_json ? hydrateAgentSnapshot(JSON.parse(String(row.agent_snapshot_json))) : null,
+      agentId: sessionAssistantId(row),
       nativeRef, nativeMetadata: {}, mcpIds: [], mcpSnapshots: [], state: states.get(String(row.id)) ?? (nativeRef ? 'idle' : 'not_started'),
       status: row.ended_at ? 'closed' : 'open', endedAt: row.ended_at as string | null, createdAt: String(row.created_at), updatedAt: String(row.updated_at), lastActivityAt: null,
       createRequestKeyHash: row.create_request_key_hash as string | null, createRequestSha256: row.create_request_sha256 as string | null };
@@ -65,7 +65,9 @@ export function withGuestProjectSessions(base: SessionRepositoryPort, db: Databa
         const project = db.prepare('SELECT status FROM projects WHERE id=?').get(input.projectId) as { status: string } | undefined;
         if (project?.status !== 'active') throw new DomainError('PROJECT_UNAVAILABLE', '项目当前不可用', 409, true);
         const id = input.stableId ?? randomUUID(), now = new Date().toISOString();
-        db.prepare("INSERT INTO guest_sessions(id,user_id,scope,project_id,purpose,agent_id,agent_snapshot_json,native_ref_json,create_request_key_hash,create_request_sha256,created_at,updated_at) VALUES(?,?,'project',?,?,?,?,?,?,?,?,?)").run(id, owner, input.projectId, input.purpose, input.agentId, input.agentSnapshot ? JSON.stringify(serializeAgentSnapshot(input.agentSnapshot)) : null, input.nativeRef ? JSON.stringify(input.nativeRef) : null, input.createRequestKeyHash ?? null, input.createRequestSha256 ?? null, now, now);
+        const assistantId = input.agentId ?? 'agent_default';
+        validateSessionAssistant(db, {scope:'project', ownerId:input.projectId}, assistantId, {});
+        db.prepare("INSERT INTO guest_sessions(assistant_id,id,user_id,scope,project_id,purpose,native_ref_json,create_request_key_hash,create_request_sha256,created_at,updated_at) VALUES(?,?,?,'project',?,?,?,?,?,?,?)").run(assistantId,id, owner, input.projectId, input.purpose, input.nativeRef ? JSON.stringify(input.nativeRef) : null, input.createRequestKeyHash ?? null, input.createRequestSha256 ?? null, now, now);
         return this.get(id)!;
       })();
     },
@@ -89,12 +91,6 @@ export function withGuestProjectSessions(base: SessionRepositoryPort, db: Databa
         return result;
       }));
     },
-    adoptAgent(id, expected, snapshot) {
-      if (!this.get(id)) throw missing(); assertWritable();
-      const result = db.prepare('UPDATE guest_sessions SET agent_snapshot_json=?,updated_at=? WHERE id=? AND user_id=? AND agent_id=? AND agent_snapshot_json=? AND updated_at=?').run(JSON.stringify(serializeAgentSnapshot(snapshot)), new Date().toISOString(), id, requiredOwner(db), snapshot.agentId, JSON.stringify(serializeAgentSnapshot(expected.agentSnapshot)), expected.updatedAt);
-      if (result.changes !== 1) throw new DomainError('WRITE_CONFLICT', '会话已变化，请重新读取', 409, true);
-      return this.get(id)!;
-    },
     markInterruptedAfterRestart() { return 0; },
     delete(projectId, id) {
       assertVisibleProject(projectId);
@@ -105,7 +101,7 @@ export function withGuestProjectSessions(base: SessionRepositoryPort, db: Databa
       states.delete(id);
     },
   };
-  const observed = observeRepository(guest, { create: ['sessions'], updateRuntime: ['sessions'], setNativeRefIfAbsent: ['sessions'], adoptAgent: ['sessions'], delete: ['sessions'] });
+  const observed = observeRepository(guest, { create: ['sessions'], updateRuntime: ['sessions'], setNativeRefIfAbsent: ['sessions'], delete: ['sessions'] });
   return new Proxy(base, { get(target, key) { const selected = guestSessionOwner() ? observed : target; const value = Reflect.get(selected, key); return typeof value === 'function' ? value.bind(selected) : value; } });
 }
 
@@ -122,18 +118,19 @@ export function withGuestWorkspaceSessions(base: WorkspaceRepository, db: Databa
       const row = db.prepare("SELECT * FROM guest_sessions WHERE id=? AND workspace_id=? AND user_id=? AND scope='workspace'").get(id, workspaceId, owner) as Row | undefined;
       return row ? map(row) : null;
     },
-    createSession(workspaceId: string, defaultProjectId: string | undefined, purpose: string, key: string) {
+    createSession(workspaceId: string, defaultProjectId: string | undefined, purpose: string, key: string, assistantId='agent_default') {
       const owner = requiredOwner(db); assertVisibleWorkspace(workspaceId);
       if (db.readonly) throw new DomainError('SCHEMA_INCOMPATIBLE', '数据库只读，不能创建访客会话', 409, true);
       return db.transaction(() => {
-        const hash = digest({ defaultProjectId: defaultProjectId ?? null, purpose });
+        const hash = digest({ defaultProjectId: defaultProjectId ?? null, purpose, assistantId });
         const old = db.prepare("SELECT * FROM guest_sessions WHERE workspace_id=? AND user_id=? AND scope='workspace' AND create_request_key=?").get(workspaceId, owner, key) as Row | undefined;
         if (old) { if (old.create_request_sha256 !== hash) throw new DomainError('IDEMPOTENCY_CONFLICT', '创建键已用于其他会话内容', 409, true); return map(old); }
         const workspace = base.get(workspaceId); if (!workspace) throw missing();
-        const selected = defaultProjectId ?? workspace.defaultProjectId;
+        const selected = defaultProjectId ?? workspace.projects[0]?.id;
         if (!workspace.projects.some(p => p.id === selected)) throw new DomainError('START_PROJECT_UNAVAILABLE', '请选择本工作区内的默认项目', 409, true);
         const id = randomUUID(), now = new Date().toISOString();
-        db.prepare("INSERT INTO guest_sessions(id,user_id,scope,workspace_id,default_project_id,purpose,create_request_key,create_request_sha256,created_at,updated_at) VALUES(?,?,'workspace',?,?,?,?,?,?,?)").run(id, owner, workspaceId, selected, purpose, key, hash, now, now);
+        validateSessionAssistant(db, {scope:'workspace', ownerId:workspaceId}, assistantId, {default_project_id:selected});
+        db.prepare("INSERT INTO guest_sessions(assistant_id,id,user_id,scope,workspace_id,default_project_id,purpose,create_request_key,create_request_sha256,created_at,updated_at) VALUES(?,?,?,'workspace',?,?,?,?,?,?,?)").run(assistantId,id, owner, workspaceId, selected, purpose, key, hash, now, now);
         return this.session(workspaceId, id)!;
       })();
     },

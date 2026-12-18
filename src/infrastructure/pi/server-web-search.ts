@@ -33,7 +33,10 @@ export function createServerWebSearchScope() {
           return {...payload,config:{...config,tools:tools.some(tool=>Object.hasOwn(tool,'googleSearch')||Object.hasOwn(tool,'google_search'))?tools:[...tools,{googleSearch:{}}]}};
         }
         const tools = payload.tools ?? [];
-        return { ...payload, tools: tools.some(tool => tool.type === 'web_search') ? tools : [...tools, { type: 'web_search' }] };
+        const user_location = { type: 'approximate', country: 'CN', timezone: 'Asia/Shanghai' };
+        return { ...payload, tools: tools.some(tool => tool.type === 'web_search')
+          ? tools.map(tool => tool.type === 'web_search' ? { ...tool, user_location } : tool)
+          : [...tools, { type: 'web_search', user_location }] };
       });
     },
   };

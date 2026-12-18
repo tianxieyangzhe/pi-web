@@ -15,8 +15,8 @@ for(const mode of ['project','workspace'])test(`${mode} changes API uses live na
  const read=selection=>mode==='project'?service.changes(id,selection):service.changes(owner,id,selection);
  f.runtime.readTree=async()=>({entries,activeLeafId:entries.at(-1)?.entry.id??null});
  try{
-  if(mode==='project'){owner=projects.create({name:'P',kind:'code',description:null,rootPath:f.a,status:'active'}).id;id=sessions.create({projectId:owner,purpose:'',agentId:null,agentSnapshot:null,mcpIds:[],mcpSnapshots:[]}).id;}
-  else{owner=(await f.service.save(null,{name:'W',projects:[{rootPath:f.a}],defaultProjectIndex:0},'w')).id;id=f.service.createSession(owner,{},'s').id;}
+  if(mode==='project'){owner=projects.create({name:'P',kind:'code',description:null,rootPath:f.a,status:'active'}).id;id=sessions.create({projectId:owner,purpose:'',agentId:null,assistantConfiguration:null,mcpIds:[],mcpSnapshots:[]}).id;}
+  else{owner=(await f.service.save(null,{name:'W',projects:[{rootPath:f.a}]},'w')).id;id=f.service.createSession(owner,{},'s').id;}
   service=build();const lease=mode==='project'?await service.open(id,'open'):await service.open(owner,id);
   assert.equal((await read()).status,'boundary_unavailable');
   let entered;const started=new Promise(resolve=>{entered=resolve;});

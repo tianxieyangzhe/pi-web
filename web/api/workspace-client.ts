@@ -14,7 +14,7 @@ export const workspaceApi={
   base,session,
   list:()=>request<WorkspaceRecord[]>('/api/workspaces'),
   get:(id:string)=>request<WorkspaceRecord>(base(id)),
-  save:(id:string|null,body:WorkspaceConfiguration,etag?:string,key=randomUUID())=>request<WorkspaceRecord>(id?base(id):'/api/workspaces',id?'PUT':'POST',{name:body.name,projects:body.projects.map(({id,rootPath})=>({...(id?{id}:{}),rootPath})),defaultProjectIndex:body.defaultProjectIndex},{'idempotency-key':key,...(etag?{'if-match':etag}:{})}),
+  save:(id:string|null,body:WorkspaceConfiguration,etag?:string,key=randomUUID())=>request<WorkspaceRecord>(id?base(id):'/api/workspaces',id?'PUT':'POST',{name:body.name,projects:body.projects.map(({id,rootPath})=>({...(id?{id}:{}),rootPath}))},{'idempotency-key':key,...(etag?{'if-match':etag}:{})}),
   directories:(path?:string)=>request<DirectoryListing>(`/api/workspaces/directories${path?'?path='+encodeURIComponent(path):''}`),
   sessions:(id:string)=>request<WorkspaceSessionDTO[]>(`${base(id)}/sessions`),
   createSession:(id:string,defaultProjectId?:string)=>request<WorkspaceSessionDTO>(`${base(id)}/sessions`,'POST',defaultProjectId?{defaultProjectId}:{}),

@@ -98,7 +98,7 @@ test('retired project recovery HTTP endpoints return 404 without reading evidenc
 
 test('Workspace ignores retired evidence and never creates request sidecars',async t=>{
  const f=require('./workspace-fixture.cjs').fixture();t.after(()=>f.close());
- const w=await f.service.save(null,{name:'W',projects:[{rootPath:f.a}],defaultProjectIndex:0},'w');
+ const w=await f.service.save(null,{name:'W',projects:[{rootPath:f.a}]},'w');
  const s=f.service.createSession(w.id,{},'s'),opened=await f.service.open(w.id,s.id);
  const legacy=path.join(f.root,s.id+'.jsonl.workspace-requests.jsonl');fs.writeFileSync(legacy,'broken retired receipt');
  // Historic fixtures remain present, but have no role in current permissions.

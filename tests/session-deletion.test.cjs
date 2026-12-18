@@ -11,7 +11,7 @@ function projectFixture(f){
  const values=new Map();
  function add(id,state='idle'){
   f.db.prepare("INSERT INTO sessions(id,project_id,purpose,created_at,updated_at) VALUES(?,'p','test','now','now')").run(id);
-  const value={id,projectId:'p',state,agentSnapshot:null,mcpIds:[],nativeRef:null};values.set(id,value);return value;
+  const value={id,projectId:'p',state,mcpIds:[],nativeRef:null};values.set(id,value);return value;
  }
  let closeAction=async()=>{};
  const handle={},runtime={getHandle:()=>handle,isBusy:()=>false,close:()=>closeAction()};

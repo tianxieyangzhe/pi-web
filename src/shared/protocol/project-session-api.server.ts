@@ -55,7 +55,6 @@ async function projectSessionActionBody(request:Request,context:ProjectSessionCo
       if(action==='messages')return dataResponse(await services.sessionTools.accept(projectId,sessionId,await jsonBody(request,MAX_MESSAGE_BODY_BYTES),key,lease),{status:202});
       if(action==='steer')return dataResponse(await services.sessionTools.steer(projectId,sessionId,await jsonBody(request,65536),key,lease),{status:202});
       if(action==='fork')return dataResponse(await services.sessionTools.fork(projectId,sessionId,await jsonBody(request),key),{status:201});
-      if(action==='role')return dataResponse(await services.sessionTools.adoptAgent(projectId,sessionId,await jsonBody(request),key,request.headers.get('if-match')));
       if(action==='recover')throw new DomainError('NOT_FOUND','接口已退役',404,true);
       exactFields(await jsonBody(request,65536,true),[]);
       if(action==='interrupt')return dataResponse(await services.sessionTools.interrupt(projectId,sessionId,key));

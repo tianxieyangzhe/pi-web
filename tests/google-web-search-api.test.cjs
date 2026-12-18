@@ -29,6 +29,12 @@ function setup(api){
     calls.push({outgoing,payload,signal:controller.signal});
     const second=scope.handlers.before_provider_request({payload:outgoing},{model:{api:protocol}})??outgoing;
     assert.deepEqual(second,outgoing);
+    if(protocol==='openai-responses'&&webSearch){
+     const existing={type:'web_search',search_context_size:'high',user_location:{type:'approximate',country:'US'}};
+     const configured=scope.handlers.before_provider_request({payload:{...payload,tools:[payload.tools[0],existing]}},{model:{api:protocol}});
+     assert.deepEqual(configured.tools,[payload.tools[0],{...existing,user_location:{type:'approximate',country:'CN',timezone:'Asia/Shanghai'}}]);
+     assert.equal(existing.user_location.country,'US');
+    }
    }
    const data=isGoogle?{candidates:[{groundingMetadata:{webSearchQueries:['query']}}]}:{type:'response.web_search_call.searching',item_id:'search-1'};
    scope.handlers.provider_stream_event({api:protocol,provider:'controlled',model:'controlled',data});
@@ -47,10 +53,10 @@ test('workspace message API dispatches OpenAI and both Google search protocols w
  for(const api of ['openai-responses','google-generative-ai','google-vertex']){
   const f=setup(api);let lease,w,s;
   try{
-   w=await f.service.save(null,{name:'Work',projects:[{rootPath:f.a}],defaultProjectIndex:0},'w');s=f.service.createSession(w.id,{},'s');lease=(await f.service.open(w.id,s.id)).leaseId;
+   w=await f.service.save(null,{name:'Work',projects:[{rootPath:f.a}]},'w');s=f.service.createSession(w.id,{},'s');lease=(await f.service.open(w.id,s.id)).leaseId;
    const accepted=await f.call(w,s,lease,{content:'Search',webSearch:true},'search');assert.equal(accepted.status,202);await tick();assert.equal(f.calls.length,2);
    for(const {outgoing,payload,signal} of f.calls){
-    if(api==='openai-responses'){assert.deepEqual(outgoing.tools,[{type:'function',name:'read'},{type:'web_search'}]);assert.equal(payload.tools.length,1);}
+    if(api==='openai-responses'){assert.deepEqual(outgoing.tools,[{type:'function',name:'read'},{type:'web_search',user_location:{type:'approximate',country:'CN',timezone:'Asia/Shanghai'}}]);assert.equal(payload.tools.length,1);}
     else{assert.equal(outgoing.config.tools.length,2);assert.deepEqual(outgoing.config.tools[1],{googleSearch:{}});assert.equal(outgoing.config.tools[0],payload.config.tools[0]);assert.equal(outgoing.config.abortSignal,signal);assert.equal(outgoing.config.thinkingConfig,payload.config.thinkingConfig);assert.equal(outgoing.config.toolConfig,payload.config.toolConfig);assert.equal(payload.config.tools.length,1);assert.equal(outgoing.contents,payload.contents);assert.equal(outgoing.tools,undefined);}
    }
    assert.equal(f.persisted.get(s.id).filter(e=>e.type==='server_web_search').length,0);
@@ -65,7 +71,7 @@ test('Google search scope is cleared after upstream failure and explicit interru
  for(const api of ['google-generative-ai','google-vertex']){
   const f=setup(api);let lease,w,s;
   try{
-   w=await f.service.save(null,{name:'Work',projects:[{rootPath:f.a}],defaultProjectIndex:0},'w');s=f.service.createSession(w.id,{},'s');lease=(await f.service.open(w.id,s.id)).leaseId;
+   w=await f.service.save(null,{name:'Work',projects:[{rootPath:f.a}]},'w');s=f.service.createSession(w.id,{},'s');lease=(await f.service.open(w.id,s.id)).leaseId;
    f.setFailure(true);assert.equal((await f.call(w,s,lease,{content:'Fail search',webSearch:true},'failed')).status,202);await tick();assert(f.persisted.get(s.id).some(e=>e.type==='workspace_request_result'&&e.data.outcome==='failed'));
    f.setFailure(false);assert.equal((await f.call(w,s,lease,{content:'Plain after failure'},'after-failure')).status,202);await tick();assert.equal(f.calls.at(-1).outgoing.config.tools.length,1);f.finish();await tick();
    assert.equal((await f.call(w,s,lease,{content:'Interrupt search',webSearch:true},'interrupt')).status,202);await tick();assert.equal((await f.interrupt(w,s)).status,200);
@@ -76,7 +82,7 @@ test('Google search scope is cleared after upstream failure and explicit interru
 test('unsupported protocol is rejected by the message API before request journaling and inference',async()=>{
  const f=setup('openai-completions');let lease,w,s;
  try{
-  w=await f.service.save(null,{name:'Work',projects:[{rootPath:f.a}],defaultProjectIndex:0},'w');s=f.service.createSession(w.id,{},'s');lease=(await f.service.open(w.id,s.id)).leaseId;
+  w=await f.service.save(null,{name:'Work',projects:[{rootPath:f.a}]},'w');s=f.service.createSession(w.id,{},'s');lease=(await f.service.open(w.id,s.id)).leaseId;
   for(const api of ['openai-completions','anthropic-messages','openai-codex-responses']){
    f.setProtocol(api);const result=await f.call(w,s,lease,{content:'Search',webSearch:true},'unsupported');assert.equal(result.status,422);assert.equal(result.body.error.code,'WEB_SEARCH_UNSUPPORTED');assert.equal(f.calls.length,0);assert.equal(f.persisted.get(s.id).length,0);
   }

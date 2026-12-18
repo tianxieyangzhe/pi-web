@@ -5,8 +5,9 @@ test('HTTP endpoints enforce scope, unknown fields, idempotency, conditional wri
  const f=fixture();try{
   const {createWorkspaceApi}=require('./support/controlled-workspace-api.cjs'),handle=createWorkspaceApi(f.service);
   async function call(method,segments,body,headers={}){const response=await handle(new Request('http://localhost/api/workspaces/'+segments.join('/'),{method,headers:{origin:'http://localhost','content-type':'application/json',...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),segments);assert.equal(response.headers.get('cache-control'),'no-store');return {status:response.status,payload:response.status===204?null:await response.json()};}
-  const body={name:'Work',projects:[{rootPath:f.a}],defaultProjectIndex:0};
+  const body={name:'Work',projects:[{rootPath:f.a}]};
   assert.equal((await call('POST',[],body)).status,428);
+  assert.equal((await call('POST',[],{...body,defaultProjectIndex:0},{'idempotency-key':'retired-default'})).status,400);
   const created=await call('POST',[],body,{'idempotency-key':'w'});assert.equal(created.status,201);const w=created.payload.data;
   assert.equal((await call('PUT',[w.id],body,{'if-match':'stale'})).status,409);
   assert.equal((await call('POST',[w.id,'sessions'],{projectId:'standalone'},{'idempotency-key':'s'})).status,400);
@@ -25,8 +26,8 @@ test('HTTP endpoints enforce scope, unknown fields, idempotency, conditional wri
  }finally{f.close();}
 });
 test('workspace service opens exactly one Pi per session, checks lease, retains background execution and request evidence',async t=>{const f=fixture();try{
- const w=await f.service.save(null,{name:'Work',projects:[{rootPath:f.a},{rootPath:f.b}],defaultProjectIndex:1},'w');const s=f.service.createSession(w.id,{},'s');
- const leases=await Promise.all([f.service.open(w.id,s.id),f.service.open(w.id,s.id)]);assert.equal(f.inputs.length,1);assert.equal(f.inputs[0].workingDirectory,require('node:fs').realpathSync(f.b));assert.equal(f.inputs[0].session.agentSnapshot,null);assert.equal(f.inputs[0].workspace.projects.length,2);
+ const w=await f.service.save(null,{name:'Work',projects:[{rootPath:f.a},{rootPath:f.b}]},'w');const s=f.service.createSession(w.id,{defaultProjectId:w.projects[1].id},'s');
+ const leases=await Promise.all([f.service.open(w.id,s.id),f.service.open(w.id,s.id)]);assert.equal(f.inputs.length,1);assert.equal(f.inputs[0].workingDirectory,require('node:fs').realpathSync(f.b));assert.equal(f.inputs[0].session.assistantConfiguration,null);assert.equal(f.inputs[0].workspace.projects.length,2);
  await assert.rejects(f.service.accept(w.id,s.id,{content:'x'},'msg','wrong'),e=>e.code==='RUNTIME_NOT_OPEN');
  const accepted=await f.service.accept(w.id,s.id,{content:'  original text  '},'msg',leases[0].leaseId);assert.equal(accepted.accepted,true);assert.equal(f.sent[0].text,'  original text  ');
  await assert.rejects(f.service.accept(w.id,s.id,{content:'other'},'other',leases[0].leaseId),e=>e.code==='SESSION_BUSY');
@@ -51,12 +52,12 @@ test('workspace message API assembles all member roots and rejects conflicts bef
  const { join } = require('node:path');
  const f = fixture({ prepareTools: prepareToolRun });
  try {
-  const w = await f.service.save(null, { name: 'Tools', projects: [{ rootPath: f.a }, { rootPath: f.b }], defaultProjectIndex: 0 }, 'workspace');
+  const w = await f.service.save(null, { name: 'Tools', projects: [{ rootPath: f.a }, { rootPath: f.b }] }, 'workspace');
   const s = f.service.createSession(w.id, {}, 'session');
   const opened = await f.service.open(w.id, s.id);
   const handler = createWorkspaceApi(f.service);
-  const send = toolOptions => handler(new Request('http://localhost', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'tools', 'x-session-lease-id': opened.leaseId }, body: JSON.stringify({ content: 'Use workspace tools', toolOptions }) }), [w.id, 'sessions', s.id, 'messages']);
-  const denied = await send({ enabledTools: ['bash'], decisionEnabled: true });
+  const send = (toolOptions,key='tools') => handler(new Request('http://localhost', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key, 'x-session-lease-id': opened.leaseId }, body: JSON.stringify({ content: 'Use workspace tools', toolOptions }) }), [w.id, 'sessions', s.id, 'messages']);
+  const denied = await send({ enabledTools: ['bash'], decisionEnabled: true },'conflicting-tools');
   assert.equal(denied.status, 409);
   assert.equal((await denied.json()).error.code, 'TOOL_CONFIGURATION_CONFLICT');
   assert.equal(f.persisted.get(s.id).length, 0);

@@ -11,7 +11,6 @@ release/
 /images/
 /users/
 /agents/*
-!/agents/README.md
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal

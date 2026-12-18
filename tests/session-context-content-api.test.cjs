@@ -26,14 +26,14 @@ async function setup(mode){
   const projects=require('../src/infrastructure/database/project-repository.ts').createProjectRepository(f.db);
   const sessions=require('../src/infrastructure/database/session-repository.ts').createSessionRepository(f.db);
   const p=projects.create({name:'P',rootPath:fs.realpathSync(f.a),kind:'code',status:'active',description:null});
-  const w=f.repository.save(null,{name:'W',projects:[{rootPath:fs.realpathSync(f.a)}],defaultProjectIndex:0},'w');
-  let s=mode==='project'?sessions.create({projectId:p.id,purpose:'context',agentId:null,agentSnapshot:null,mcpIds:[],mcpSnapshots:[]}):f.repository.createSession(w.id,undefined,'context','s');
+  const w=f.repository.save(null,{name:'W',projects:[{rootPath:fs.realpathSync(f.a)}]},'w');
+  let s=mode==='project'?sessions.create({projectId:p.id,purpose:'context',agentId:null,assistantConfiguration:null,mcpIds:[],mcpSnapshots:[]}):f.repository.createSession(w.id,undefined,'context','s');
   const manager=require('./support/initialize-pi-session.ts').initializeSession(s.id,fs.realpathSync(f.a),path.join(f.root,'native'));
   manager.appendModelChange('fixture','fixture');
   manager.appendMessage({role:'user',content:'old message',timestamp:Date.now()});
   const ref={kind:'pi',sessionId:manager.getSessionId(),sessionFile:manager.getSessionFile(),cwd:fs.realpathSync(f.a)};
   if(mode==='project')s=sessions.setNativeRefIfAbsent(s.id,ref);else{f.repository.bindNative(w.id,s.id,ref);s=f.repository.session(w.id,s.id);}
-  const input={session:{...s,projectId:p.id,state:'idle',nativeRef:ref,agentSnapshot:null},workingDirectory:ref.cwd,projectSession:mode==='project'};
+  const input={session:{...s,projectId:p.id,state:'idle',nativeRef:ref,assistantConfiguration:null},workingDirectory:ref.cwd,projectSession:mode==='project'};
   const nativeContext=require('../src/application/native-context-service.ts').createNativeContextService({sessions,projects,runtime,assertWritable(){throw Error('read must not request write access');}});
   const projectSessions=require('../src/application/project-session-service.ts').createProjectSessionService({sessions,projects});
   services={nativeContext,projectSessions};
@@ -75,7 +75,7 @@ for(const mode of ['project','workspace']){
    const totalRows=()=>JSON.stringify(f.db.prepare('SELECT * FROM '+(mode==='project'?'sessions':'workspace_sessions')).all());const rows=totalRows();
    for(const name of ['send','restore','inspect','refreshModel'])f.runtime[name]=()=>{throw Error('read called '+name);};
    const response=await f.call();assert.equal(response.status,200,JSON.stringify(response));assert.equal(response.cache,'no-store');
-   assert.equal(response.data.systemPrompt,prompt);assert.deepEqual(response.data.messages,messages);assert.deepEqual(response.data.tools,[{name:tool.name,description:tool.description,parameters:tool.parameters}]);assert.equal(response.data.activity,'idle');assert(!Number.isNaN(Date.parse(response.data.readAt)));
+   assert(prompt.includes('<docs>'));assert(response.data.systemPrompt.includes('<rules>'));assert(response.data.systemPrompt.includes('<tools>'));assert(!response.data.systemPrompt.includes('<docs>'));assert.deepEqual(response.data.messages,messages);assert.deepEqual(response.data.tools,[{name:tool.name,description:tool.description,parameters:tool.parameters}]);assert.equal(response.data.activity,'idle');assert(!Number.isNaN(Date.parse(response.data.readAt)));
    response.data.messages.length=0;const copied=f.runtime.readContextContent(f.s.id);copied.tools[0].parameters.properties.path.type='number';assert.deepEqual(session.messages,messages);assert.equal(tool.parameters.properties.path.type,'string');
    Object.defineProperty(session,'isIdle',{configurable:true,value:false});assert.equal((await f.call()).data.activity,'running');
    Object.defineProperty(session,'isCompacting',{configurable:true,value:true});assert.equal((await f.call()).data.activity,'compacting');

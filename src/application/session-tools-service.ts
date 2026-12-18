@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { DomainError } from '@/domain/errors';
-import {requireRole} from '@/domain/agent-definition';
 import type {SessionCatalogPort} from './ports/core';
 import type { Session } from '@/domain/models';
 import { sessionThinkingLevels, type SessionThinkingLevel, type SessionModelView, type SessionOperation } from '@/domain/session-tools';
@@ -66,18 +65,6 @@ export function createSessionToolsService(d: {
       d.execution.assertLease(id,lease);
       return run(projectId,id,'switch-model',key,identity,async input=>{editable(input);await d.runtime.switchModel(input,identity);d.sessions.updateRuntime(id,{state:"idle"});}).then(()=>modelView(projectId,id,lease));
     },
-    adoptAgent(projectId:string,id:string,body:Record<string,unknown>,key:string,etag:string|null) {
-      exactFields(body,['agentId','revision','contentSha256']);
-      if(typeof body.agentId!=='string'||!Number.isInteger(body.revision)||Number(body.revision)<1||typeof body.contentSha256!=='string'||!/^[a-f0-9]{64}$/.test(body.contentSha256))throw new DomainError('INVALID_INPUT','Agent版本引用无效',400,true);
-      if(!etag)throw new DomainError('PRECONDITION_REQUIRED','缺少If-Match',428,true);
-      return run(projectId,id,'adopt-agent',key,body,async input=>{
-        editable(input);if((d.present(input.session) as {writeETag:string}).writeETag!==etag)throw new DomainError('WRITE_CONFLICT','会话已变化，请重新读取',409,true);
-        if(input.session.agentId!==body.agentId)throw new DomainError('ROLE_BINDING_INVALID','只能采用同一Agent的新版本',409,true);
-        const role=requireRole(d.catalog.getAgentVersion(body.agentId as string,Number(body.revision),String(body.contentSha256)),'project',projectId);
-        if(!d.sessions.adoptAgent)throw new DomainError('SCHEMA_INCOMPATIBLE','会话版本写入能力不可用',409,true);
-        const result=d.sessions.adoptAgent(id,input.session,role);return d.present(result);
-      });
-    },
     fork(projectId:string,id:string,body:Record<string,unknown>,key:string) {
       exactFields(body,['entryId']);if(typeof body.entryId!=='string'||!body.entryId||body.entryId.length>128)throw new DomainError('INVALID_INPUT','请选择有效节点',400,true);
       const entryId=body.entryId,newId=createdSessionId(projectId,key,id);
@@ -88,7 +75,7 @@ export function createSessionToolsService(d: {
         if(existing){if(existing.projectId!==projectId||existing.createRequestSha256!==digest)throw new DomainError('IDEMPOTENCY_CONFLICT','派生请求内容冲突',409,true);return d.present(existing);}
         const nativeRef=await d.runtime.fork(input,entryId,join(process.cwd(),'.data','project-session-forks',randomUUID()));
         d.runtime.validateForkCandidate(input,nativeRef,entryId);
-        return d.present(d.sessions.create({projectId,purpose:input.session.purpose,agentId:input.session.agentId,agentSnapshot:input.session.agentSnapshot,mcpIds:[],mcpSnapshots:[],stableId:newId,nativeRef,createRequestKeyHash:token,createRequestSha256:digest}));
+        return d.present(d.sessions.create({projectId,purpose:input.session.purpose,agentId:input.session.agentId,mcpIds:[],mcpSnapshots:[],stableId:newId,nativeRef,createRequestKeyHash:token,createRequestSha256:digest}));
       });
     },
     async export(projectId:string,id:string,format:string,range:string) {

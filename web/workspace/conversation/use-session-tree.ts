@@ -8,7 +8,7 @@ import type { SessionContextFilesView } from "../../../src/application/ports/ses
 import type { SessionRunMetrics } from '../../../src/domain/session-run-metrics';
 
 export type SessionOperationRunner = <T>(work: () => Promise<T>) => Promise<T>;
-export type TemporaryNode = { key: string; entryId: string | null; events: PiStreamEvent[] };
+export type TemporaryNode = { key: string; entryId: string | null; afterEntryId?: string | null; beforeEntryId?: string; events: PiStreamEvent[] };
 const empty: SessionTree = { entries: [], activeLeafId: null };
 export function useSessionTree(base: string | null, read: () => Promise<SessionTree>, changed?: () => Promise<void>) {
   const [tree, setTree] = useState<SessionTree>(empty), [temporary, setTemporary] = useState<TemporaryNode[]>([]);
@@ -49,10 +49,15 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
     let releaseSnapshots:(()=>void)|undefined;
     let treeReady=false,filesReady=false,snapshotError='';
     const persistedIds=new Set<string>();
+    let lastEntryId:string|null=null, timelineAnchor:string|null=null;
+    const links=new Map<string,string>();
+    const receivedNodes=new Set<string>();
+    let latestAssistant:string|undefined, searchKey:string|undefined, searchTarget:string|undefined;
     const updateReady=()=>{if(disposed)return;setContextReady(treeReady&&filesReady);if(treeReady&&filesReady&&snapshotError){const previous=snapshotError;snapshotError='';setError(current=>current===previous?'':current);}};
     const applyTree=(snapshot:SessionTree)=>{
       if(disposed)return;
       persistedIds.clear();for(const item of snapshot.entries)persistedIds.add(item.entry.id);
+      lastEntryId=snapshot.entries.at(-1)?.entry.id??null;
       setTree(snapshot);treeReady=true;updateReady();
       setTemporary(items=>items.filter(item=>!item.entryId||!persistedIds.has(item.entryId)));
     };
@@ -86,8 +91,8 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
         if (event.sequence <= (seen.get(event.runId) ?? 0)) return;
         seen.set(event.runId, event.sequence);
       }
-      if(event.type==='model_search'){setModelSearch(items=>[...items,event.payload as import('../../../src/domain/models').ModelSearchEvent]);return;}
-      if(event.type==='run_started'){setModelSearch([]);setTemporary(items=>items.map(item=>({...item,events:item.events.filter(event=>event.type!=='auto_retry_start'&&event.type!=='auto_retry_end')})).filter(item=>item.events.length>0));const start=event.payload as {requestId:string;startedAt:string};metricsRequest.current=start.requestId;setRunMetrics({...start,durationMs:0,input:null,output:null,cacheRead:null,cacheWrite:null,totalTokens:null,complete:false});return;}
+      if(event.type==='model_search')setModelSearch(items=>[...items,event.payload as import('../../../src/domain/models').ModelSearchEvent]);
+      if(event.type==='run_started'){latestAssistant=undefined;searchKey=undefined;searchTarget=undefined;timelineAnchor=lastEntryId;setModelSearch([]);setTemporary(items=>items.filter(item=>!item.key.startsWith('search:')).map(item=>({...item,events:item.events.filter(event=>event.type!=='auto_retry_start'&&event.type!=='auto_retry_end')})).filter(item=>item.events.length>0));const start=event.payload as {requestId:string;startedAt:string};metricsRequest.current=start.requestId;setRunMetrics({...start,durationMs:0,input:null,output:null,cacheRead:null,cacheWrite:null,totalTokens:null,complete:false});return;}
       if(event.type==='run_metrics'||event.type==='run_progress'){const metrics=event.payload as SessionRunMetrics;if(metricsRequest.current===metrics.requestId)setRunMetrics(metrics);return;}
       if(event.type==='queue_update'){const payload=event.payload as {steering?:string[]};setSteeringQueue(payload.steering??[]);return;}
       if(event.type==='steering_cleared'){setSteeringQueue([]);setError('运行已结束，未消费的纠正已清除；如仍需要，请重新发送。');return;}
@@ -101,8 +106,10 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
       if (["complete", "agent_settled"].includes(event.type)) { setRunning(false);setSteeringQueue([]);setEventRevision(n=>n+1); return; }
       if (event.type === "project_call") { void changedRef.current?.().catch(cause => { if (!disposed) setError(cause instanceof Error ? cause.message : "无法同步项目调用"); }); return; }
       if (event.type === "entry_link" && event.temporaryId && event.entryId) {
-        const key = `${event.runId}:${event.temporaryId}`;
-        setTemporary(items => items.map(item => item.key === key ? { ...item, entryId: event.entryId } : item).filter(item=>!item.entryId||!persistedIds.has(item.entryId)));
+        const key = `native:${event.temporaryId}`;
+        links.set(key,event.entryId);
+        if(timelineAnchor===key)timelineAnchor=event.entryId;
+        setTemporary(items => items.map(item => ({...item,...(item.key===key?{entryId:event.entryId}:{}),...(item.afterEntryId===key?{afterEntryId:event.entryId}:{}),...(item.beforeEntryId===key?{beforeEntryId:event.entryId!}:{})})).filter(item=>!item.entryId||!persistedIds.has(item.entryId)));
         return;
       }
       if (event.type === "entry_appended") {
@@ -115,10 +122,24 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
       }
       if (["message_delta", "activity", "response_reset", "project_changes", "agent_end", "turn_start", "turn_end"].includes(event.type)) return;
       if (event.type === "message_start" && (event.payload as { message?: { role?: string } }).message?.role === "user") setPendingText("");
-      const key = `${event.runId}:${event.temporaryId ?? `event-${event.sequence}`}`;
+      const nativeContent=event.type.startsWith('message_')||event.type.startsWith('tool_execution_');
+      const key = event.type==='model_search'?`search:${event.runId}`:nativeContent&&event.temporaryId?`native:${event.temporaryId}`:`${event.runId}:event-${event.sequence}`;
+      if(nativeContent&&(event.payload as {message?:{role?:string}})?.message?.role==='assistant'){
+        latestAssistant=links.get(key)??key;
+        if(searchKey&&!searchTarget){searchTarget=latestAssistant;const target=searchTarget, pendingSearchKey=searchKey;setTemporary(items=>items.map(item=>item.key===pendingSearchKey?{...item,beforeEntryId:target}:item));}
+      }
+      if(event.type==='model_search'&&!searchKey){searchKey=key;searchTarget=latestAssistant?links.get(latestAssistant)??latestAssistant:undefined;}
+      const beforeEntryId=event.type==='model_search'?searchTarget:undefined;
+      const anchor=timelineAnchor??lastEntryId;
+      const linked=links.get(key)??null;
+      if(!receivedNodes.has(key)){
+        receivedNodes.add(key);
+        if(!linked||!persistedIds.has(linked))timelineAnchor=linked??key;
+      }
       setTemporary(items => {
         const index = items.findIndex(item => item.key === key);
-        return index < 0 ? [...items, { key, entryId: null, events: [event] }] : items.map((item, i) => i === index ? { ...item, events: [...item.events, event] } : item);
+        if(linked&&persistedIds.has(linked))return items;
+        return index < 0 ? [...items, { key, entryId: linked, afterEntryId:anchor===key?lastEntryId:anchor, beforeEntryId, events: [event] }] : items.map((item, i) => i === index ? { ...item, events: [...item.events, event] } : item);
       });
     };
     const disconnect = subscribeSession(base, {

@@ -30,31 +30,16 @@ export type Mcp = {
   updatedAt: ISODateTime;
 };
 
-export type AgentDefinition = {
-  format?: 2|3|4;
-  systemPromptMode?: 'inherit'|'replace'|'empty';
-  mode?: "generated"|"custom";
-  scope?: "global"|"project"|"workspace";
-  systemPrompt?: string;
-  source?: import("./assistant-document").AssistantSource|import("./assistant-document").UnifiedAssistantDefinition['source']|null;
-  projects?: Array<{id:string;name:string;rules:string}>;
-  workspaceRules?: string;
-  /** Read-only legacy versions; new assistants never contain appended instructions. */
-  instructions?: string;
-  /** Legacy version decoding only; new assistant definitions omit capabilities. */
-  capabilities?: {readFiles:boolean;writeFiles:boolean};
-};
 export type Agent = {
-  id: EntityId; kind: "project"|null;  projectId:string|null; sourceTemplateId:string|null;
-  name:string; description:string|null; definition:AgentDefinition|null;legacySource?:string|null;
-  contentSha256:string|null; markdown?:string|null;
-  revision:number;status:ResourceStatus;createdAt:string;updatedAt:string;
+  id:string; name:string; description:string|null; scope:'builtin'|'general'|'project'|'workspace';
+  source:import('./assistant').AssistantSource|null; status:'active'|'disabled';
+  promptMode:'inherit'|'replace'|'empty';basePrompt:string;
+  workspaceContent:import('./assistant').ContentNode[];
+  projectContents:Array<{projectId:string;content:import('./assistant').ContentNode[]}>;
+  isScopeDefault:boolean;createdAt:string;updatedAt:string;
 };
-export type AgentSnapshotRef = {agentId:string;revision:number;kind:"project";projectId:null;contentSha256:string;name:string;description:string|null};
-/** Runtime-hydrated snapshot. The definition is loaded from the immutable Markdown version file. */
-export type AgentSnapshot = AgentSnapshotRef & {definition:AgentDefinition};
-/** Display-only identity from a historical binding; never supplies runtime configuration. */
-export type LegacyAgentSnapshot = {agentId:string;revision:number;name:string;legacy:true};
+/** Request-local configuration, never persisted into a Session. */
+export type AssistantConfiguration = Pick<Agent,'name'|'description'|'scope'|'source'|'promptMode'|'basePrompt'|'workspaceContent'|'projectContents'> & {agentId:string};
 
 export type SessionState =
   | "not_started"
@@ -74,7 +59,6 @@ export type Session = {
   purpose: string;
   updatedAt:string;
   agentId: EntityId | null;
-  agentSnapshot: AgentSnapshot | LegacyAgentSnapshot | null;
   mcpIds: EntityId[];
   mcpSnapshots: Mcp[];
   state: SessionState;

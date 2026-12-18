@@ -5,7 +5,7 @@ const {jsonBody}=require('../src/shared/protocol/api.ts');
 
 test('workspace runtime open accepts zero-byte streams without weakening JSON or field validation',async()=>{
  const f=fixture();try{
-  const w=await f.service.save(null,{name:'Work',projects:[{rootPath:f.a}],defaultProjectIndex:0},'w');
+  const w=await f.service.save(null,{name:'Work',projects:[{rootPath:f.a}]},'w');
   const s=f.service.createSession(w.id,{},'s'),handle=createWorkspaceApi(f.service),base=[w.id,'sessions',s.id];
   const call=(action,body,extraHeaders={})=>handle(new Request('http://localhost/api/workspaces/'+[...base,...action].join('/'),{method:'POST',headers:{'content-type':'application/json',...extraHeaders},...(body===undefined?{}:{body})}),[...base,...action]);
   for(const body of ['{','null','[]','   ']){

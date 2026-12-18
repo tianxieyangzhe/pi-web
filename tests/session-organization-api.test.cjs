@@ -20,11 +20,11 @@ Module._load=original;
 function setup(mode){
   const f=fixture(),projects=createProjectRepository(f.db),sessions=createSessionRepository(f.db),archiveRoot=path.join(f.root,'archive'),archives=createSessionArchiveStore(archiveRoot);
   const p=projects.create({name:'P',kind:'code',description:null,status:'active',rootPath:fs.realpathSync(f.a)});
-  const w=f.repository.save(null,{name:'W',projects:[{rootPath:fs.realpathSync(f.a)}],defaultProjectIndex:0},'w');
+  const w=f.repository.save(null,{name:'W',projects:[{rootPath:fs.realpathSync(f.a)}]},'w');
   const projectService=createProjectSessionService({projects,sessions,archives,operations:{list:()=>[]}});
   const workspaceService=createWorkspaceService({repository:f.repository,archives,runtime:f.runtime,directories:{}});
   const owner=mode==='project'?p.id:w.id,service=mode==='project'?projectService:workspaceService;
-  function create(index){return mode==='project'?sessions.create({projectId:p.id,purpose:'session '+index,agentId:null,agentSnapshot:null,mcpIds:[],mcpSnapshots:[]}):f.repository.createSession(w.id,undefined,'session '+index,'s'+index);}
+  function create(index){return mode==='project'?sessions.create({projectId:p.id,purpose:'session '+index,agentId:null,assistantConfiguration:null,mcpIds:[],mcpSnapshots:[]}):f.repository.createSession(w.id,undefined,'session '+index,'s'+index);}
   const rows=[create(0),create(1),create(2)];
   const table=mode==='project'?'sessions':'workspace_sessions';
   // Seed equal timestamps to exercise existing id tie-breaking and dense-time rebalancing.
@@ -40,6 +40,7 @@ for(const mode of ['project','workspace'])test(`${mode} organization HTTP API re
   actor={user:{id:'admin',name:'admin'}};const f=setup(mode),schema=f.db.prepare("SELECT name,sql FROM sqlite_master ORDER BY name").all();
   try{
     const initial=f.list(),descending=[...initial].reverse(),moving=descending.at(-1),target=descending[0];
+    f.db.prepare(`UPDATE ${f.table} SET assistant_id='agent_plain' WHERE id=?`).run(moving.id);
     const originalRows=f.db.prepare(`SELECT * FROM ${f.table} ORDER BY id`).all();
     let changes=0;const unsubscribe=applicationChanges.subscribe(e=>{if(e.topic==='sessions')changes++;});
     try{assert.equal((await f.call(moving.id,{beforeId:target.id},moving.organizationETag)).status,200);}finally{unsubscribe();}
@@ -79,7 +80,7 @@ for(const mode of ['project','workspace'])test(`${mode} organization application
     for(const id of ['guest-a','guest-b'])f.db.prepare("INSERT INTO users(id,name,status,password_hash,project_ids,workspace_ids,created_at,updated_at) VALUES(?,?,'enabled','test',?,?,?,?)").run(id,id,JSON.stringify([f.p.id]),JSON.stringify([f.w.id]),'2026-01-01','2026-01-01');
     const identity=id=>({user:{id,name:id,projectIds:[f.p.id],workspaceIds:[f.w.id]}});
     const run=(id,fn)=>bindIdentity(identity(id),fn);
-    const create=(id,index)=>run(id,()=>mode==='project'?f.sessions.create({projectId:f.p.id,purpose:'private',agentId:null,agentSnapshot:null,mcpIds:[],mcpSnapshots:[]}):f.repository.createSession(f.w.id,undefined,'private','guest-'+index));
+    const create=(id,index)=>run(id,()=>mode==='project'?f.sessions.create({projectId:f.p.id,purpose:'private',agentId:index===1?'agent_plain':'agent_default',assistantConfiguration:null,mcpIds:[],mcpSnapshots:[]}):f.repository.createSession(f.w.id,undefined,'private','guest-'+index,index===1?'agent_plain':'agent_default'));
     const a=create('guest-a',1),a2=create('guest-a',2),b=create('guest-b',1);
     const ref={kind:'pi',sessionId:'guest-native',sessionFile:path.join(f.root,'guest.jsonl'),cwd:fs.realpathSync(f.a)};
     run('guest-a',()=>mode==='project'?f.sessions.setNativeRefIfAbsent(a.id,ref):f.repository.bindNative(f.w.id,a.id,ref));

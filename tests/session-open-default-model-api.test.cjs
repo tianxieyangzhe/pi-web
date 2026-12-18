@@ -31,12 +31,12 @@ for(const scope of ['project','workspace'])for(const fresh of [false,true])test(
       savedRef={kind:'pi',sessionId:manager.getSessionId(),sessionFile:manager.getSessionFile(),cwd:f.a};
     }
     if(scope==='project'){
-      value={id:`project-open-${fresh}`,projectId:'p',nativeRef:savedRef,mcpIds:[],agentSnapshot:null,state:'idle'};id=value.id;
+      value={id:`project-open-${fresh}`,projectId:'p',nativeRef:savedRef,mcpIds:[],assistantConfiguration:null,state:'idle'};id=value.id;
       const {createSessionExecutionService}=require('../src/application/session-execution-service.ts');
       service=createSessionExecutionService({sessions:{get:()=>value,updateRuntime:(_,patch)=>(value={...value,...patch}),setNativeRefIfAbsent:(_,ref)=>(value={...value,nativeRef:value.nativeRef??ref})},projects:{get:()=>({status:'active',rootPath:f.a})},catalog:{},runtime});
       let key=0;open=()=>service.open(id,'open-'+(++key));close=()=>service.close(id);readValue=()=>value;
     }else{
-      const w=await f.service.save(null,{name:'W',projects:[{rootPath:f.a}],defaultProjectIndex:0},'w');
+      const w=await f.service.save(null,{name:'W',projects:[{rootPath:f.a}]},'w');
       const s=f.service.createSession(w.id,{},'s');id=s.id;if(savedRef)f.repository.bindNative(w.id,id,savedRef);
       for(const name of ['getHandle','initializeProject','restore','refreshModel','readTree','subscribe','close'])f.runtime[name]=runtime[name].bind(runtime);
       f.runtime.isBusy=()=>busy;
@@ -45,7 +45,7 @@ for(const scope of ['project','workspace'])for(const fresh of [false,true])test(
     const original=savedRef?fs.readFileSync(savedRef.sessionFile):null;
     assert.equal((await open()).status,'ready');
     let h=runtime.getHandle(id);const ref=readValue().nativeRef;
-    const input={session:{...readValue(),projectId:'p',mcpIds:[],agentSnapshot:null},workingDirectory:f.a,allowProjectWrite:true,projectSession:scope==='project'};
+    const input={session:{...readValue(),projectId:'p',mcpIds:[],assistantConfiguration:null},workingDirectory:f.a,allowProjectWrite:true,projectSession:scope==='project'};
     assert.equal(h.session.model.id,fresh?'default':'chosen');if(!fresh)assert.equal(h.session.thinkingLevel,'high');
     if(original)assert(fs.readFileSync(ref.sessionFile).subarray(0,original.length).equals(original));
     await runtime.switchModel(input,{provider:'test',modelId:'chosen',thinkingLevel:'high'});

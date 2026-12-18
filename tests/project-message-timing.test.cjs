@@ -18,7 +18,7 @@ test('timing uses monotonic elapsed milliseconds, logs each stage once and toler
 test('project send records runtime and first events without recording content',async()=>{
   const original=console.info, lines=[];
   console.info=(line)=>lines.push(line);
-  let session={id:'timing-session',projectId:'p',state:'idle',agentId:null,agentSnapshot:null,mcpIds:[],nativeRef:null};
+  let session={id:'timing-session',projectId:'p',state:'idle',agentId:null,mcpIds:[],nativeRef:null};
   const handle={};
   const service=createSessionExecutionService({
     sessions:{get:()=>session,updateRuntime:(_,patch)=>(session={...session,...patch})},
@@ -39,7 +39,7 @@ test('project send records runtime and first events without recording content',a
 
 test('failed runtime send records failure without error message',async()=>{
   const original=console.info,lines=[];console.info=line=>lines.push(line);
-  let session={id:'timing-failure',projectId:'p',state:'idle',agentId:null,agentSnapshot:null,mcpIds:[],nativeRef:null};
+  let session={id:'timing-failure',projectId:'p',state:'idle',agentId:null,mcpIds:[],nativeRef:null};
   const service=createSessionExecutionService({sessions:{get:()=>session,updateRuntime:(_,patch)=>(session={...session,...patch})},catalog:{},projects:{get:()=>({rootPath:'/tmp',status:'active'})},runtime:{getHandle:()=>({}),close:async()=>{},send:async()=>{throw new Error('sensitive failure');}}});
   try {
     await service.open('timing-failure','open');

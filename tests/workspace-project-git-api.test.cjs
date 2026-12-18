@@ -22,7 +22,7 @@ test('workspace project files and Git diff HTTP APIs report capability, enforce 
   const f = fixture();
   const git = (...args) => execFileSync('git', ['-C', f.a, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   try {
-    const w = await f.service.save(null, { name: 'Work', projects: [{ rootPath: f.a }, { rootPath: f.b }], defaultProjectIndex: 0 }, 'workspace');
+    const w = await f.service.save(null, { name: 'Work', projects: [{ rootPath: f.a }, { rootPath: f.b }] }, 'workspace');
     const p = w.projects[0].id, nonGit = w.projects[1].id;
     const service = createWorkspaceService({ repository: f.repository, runtime: f.runtime, directories: workspaceDirectories,
       listFiles: (wid, pid, relative) => readers.listWorkspaceProjectFiles(f.repository.get(wid).projects, pid, relative),

@@ -13,7 +13,7 @@ function deferred(){let resolve;const promise=new Promise(r=>{resolve=r;});retur
 async function projectFixture(){
  const f=fixture(),projects=createProjectRepository(f.db),sessions=createSessionRepository(f.db);
  const p=projects.create({name:'P',description:null,kind:'code',rootPath:f.a,status:'active'});
- const s=sessions.create({projectId:p.id,purpose:'test',agentId:null,agentSnapshot:null,mcpIds:[],mcpSnapshots:[]});
+ const s=sessions.create({projectId:p.id,purpose:'test',agentId:null,assistantConfiguration:null,mcpIds:[],mcpSnapshots:[]});
  const handle={},main=deferred(),steered=[];let live=false,closed=false;
  const runtime={getHandle:()=>closed?undefined:handle,refreshModel:async()=>{},subscribe:()=>()=>{},readTree:async()=>({entries:[],activeLeafId:null}),
   send:async()=>{live=true;await main.promise;live=false;},steer:async(h,text)=>{assert.equal(h,handle);if(!live)throw new DomainError('SESSION_NOT_RUNNING','idle',409,true);steered.push(text);},interrupt:async()=>{main.resolve();},close:async()=>{closed=true;}};
@@ -29,7 +29,7 @@ async function projectFixture(){
  async function call(body,key='correction',owner=p.id,leaseId=lease.leaseId){const response=await route.POST(new Request('http://localhost/steer',{method:'POST',headers:{origin:'http://localhost','content-type':'application/json','idempotency-key':key,'x-session-lease-id':leaseId},body:JSON.stringify(body)}),{params:Promise.resolve({projectId:owner,sessionId:s.id})});return {status:response.status,...await response.json()};}
  return {...f,p,s,sessions,execution,tools,runtime,steered,call,lease,async closeAll(){main.resolve();await tick();delete require.cache[shared];delete require.cache[entry];await execution.deleteSession(p.id,s.id);f.close();}};
 }
-async function workspaceFixture(){const f=fixture(),w=await f.service.save(null,{name:'W',projects:[{rootPath:f.a}],defaultProjectIndex:0},'w'),s=f.service.createSession(w.id,{},'s'),lease=await f.service.open(w.id,s.id),api=createWorkspaceApi(f.service),steered=[];f.runtime.steer=async(h,text)=>{steered.push(text);};
+async function workspaceFixture(){const f=fixture(),w=await f.service.save(null,{name:'W',projects:[{rootPath:f.a}]},'w'),s=f.service.createSession(w.id,{},'s'),lease=await f.service.open(w.id,s.id),api=createWorkspaceApi(f.service),steered=[];f.runtime.steer=async(h,text)=>{steered.push(text);};
  return {...f,w,s,lease,steered,async call(body,key='correction',owner=w.id,leaseId=lease.leaseId){const response=await api(new Request('http://localhost/steer',{method:'POST',headers:{origin:'http://localhost','content-type':'application/json','idempotency-key':key,'x-session-lease-id':leaseId},body:JSON.stringify(body)}),[owner,'sessions',s.id,'steer']);return {status:response.status,...await response.json()};},async closeAll(){f.finish();await tick();await f.service.deleteSession(w.id,s.id);f.close();}};
 }
 for(const mode of ['project','workspace'])test(`${mode} steer HTTP validates ownership, lease, body and active run; deduplicates without replacing the root request`,{timeout:5000},async()=>{

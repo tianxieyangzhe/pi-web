@@ -49,7 +49,7 @@ test('guest workspace message API runs administrator-granted controlled bash in 
   require('../src/infrastructure/database/user-repository.ts').initializeAdmin(f.db);
   const projects = require('../src/infrastructure/database/project-repository.ts').createProjectRepository(f.db);
   const project = projects.create({ name: 'Independent', rootPath: f.a, kind: 'code', status: 'active', description: null });
-  const w = f.repository.save(null, { name: 'W', projects: [{ rootPath: f.a }, { rootPath: f.b }], defaultProjectIndex: 0 }, 'w');
+  const w = f.repository.save(null, { name: 'W', projects: [{ rootPath: f.a }, { rootPath: f.b }] }, 'w');
   const { createUserRepository } = require('../src/infrastructure/database/user-repository.ts');
   const { createUserAuthService } = require('../src/application/user-auth-service.ts');
   const { createUserManagementService } = require('../src/application/user-management-service.ts');

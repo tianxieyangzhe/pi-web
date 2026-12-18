@@ -1,4 +1,4 @@
-export type ApplicationChange = { topic: 'catalog' | 'sessions' | 'session' | 'rules' | 'context-files' | 'users'; key?: string };
+export type ApplicationChange = { topic: 'catalog' | 'sessions' | 'session' | 'context-files' | 'users' | 'prompt-settings' | 'prompt-generations'; key?: string };
 type Listener = (change: ApplicationChange) => void;
 const state = globalThis as typeof globalThis & { __applicationChangesV1?: Set<Listener> };
 const listeners = state.__applicationChangesV1 ??= new Set<Listener>();

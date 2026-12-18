@@ -25,13 +25,13 @@ async function setup(mode){
     const projects=require('../src/infrastructure/database/project-repository.ts').createProjectRepository(f.db);
     const sessions=require('../src/infrastructure/database/session-repository.ts').createSessionRepository(f.db);
     const p=projects.create({name:'P',rootPath:fs.realpathSync(f.a),kind:'code',status:'active',description:null});
-    const w=f.repository.save(null,{name:'W',projects:[{rootPath:fs.realpathSync(f.a)}],defaultProjectIndex:0},'w');
-    let s=mode==='project'?sessions.create({projectId:p.id,purpose:'keep purpose',agentId:null,agentSnapshot:null,mcpIds:[],mcpSnapshots:[]}):f.repository.createSession(w.id,undefined,'keep purpose','s');
+    const w=f.repository.save(null,{name:'W',projects:[{rootPath:fs.realpathSync(f.a)}]},'w');
+    let s=mode==='project'?sessions.create({projectId:p.id,purpose:'keep purpose',agentId:null,assistantConfiguration:null,mcpIds:[],mcpSnapshots:[]}):f.repository.createSession(w.id,undefined,'keep purpose','s');
     const manager=initializeSession(s.id,fs.realpathSync(f.a),path.join(f.root,'native'));
     manager.appendModelChange('fixture','fixture');manager.appendMessage({role:'user',content:'old context',timestamp:Date.now()});
     const ref={kind:'pi',sessionId:manager.getSessionId(),sessionFile:manager.getSessionFile(),cwd:fs.realpathSync(f.a)};
     if(mode==='project')s=sessions.setNativeRefIfAbsent(s.id,ref);else {f.repository.bindNative(w.id,s.id,ref);s=f.repository.session(w.id,s.id);}
-    const input={session:{...s,projectId:p.id,state:'idle',nativeRef:ref,agentSnapshot:null},workingDirectory:ref.cwd,projectSession:mode==='project',...(mode==='workspace'?{workspace:{id:w.id}}:{})};
+    const input={session:{...s,projectId:p.id,state:'idle',nativeRef:ref,assistantConfiguration:null},workingDirectory:ref.cwd,projectSession:mode==='project',...(mode==='workspace'?{workspace:{id:w.id}}:{})};
     handle=await runtime.restore(input);
     let changes=0,lease='lease';
     const nativeContext=require('../src/application/native-context-service.ts').createNativeContextService({sessions,projects,runtime,assertWritable:()=>{},changed:()=>changes++,assertLease:(_id,value)=>{if(value!==lease)throw new (require('../src/domain/errors.ts').DomainError)('RUNTIME_NOT_OPEN','bad lease',409,true);}});

@@ -4,12 +4,12 @@ const assert=require('node:assert/strict');
 const {createSessionExecutionService}=require('../src/application/session-execution-service.ts');
 const {DomainError}=require('../src/domain/errors.ts');
 const {sessionLocks}=require('../src/application/session-lock.ts');
-const snapshot={agentId:'agent-cancel',revision:1,kind:'project',projectId:null,contentSha256:'a'.repeat(64),name:'role',description:null,definition:{instructions:'执行项目检查',capabilities:{readFiles:true,writeFiles:false}}};
-const role={...snapshot,id:'agent-cancel',contentSha256:'a'.repeat(64),status:'active'};
+const configuration={agentId:'agent-cancel',name:'helper',description:null,scope:'project',source:{kind:'project',projectId:'p'},promptMode:'replace',basePrompt:'执行项目检查',workspaceContent:[],projectContents:[]};
+const assistant={...configuration,id:'agent-cancel',status:'active'};
 function deferred(){let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};}
 function fixture(runtime){
-  let value={id:'session-cancel',projectId:'p',sessionMemoryId:'m',state:'idle',agentId:'agent-cancel',agentSnapshot:snapshot,mcpIds:[],nativeRef:null};
-  const service=createSessionExecutionService({sessions:{get:()=>value,setNativeRefIfAbsent:(_,ref)=>(value={...value,nativeRef:ref}),updateRuntime:(_,patch)=>{value={...value,...patch};return value;}},catalog:{getAgent:()=>role},projects:{get:()=>({rootPath:'/tmp',status:'active'})},sessionMemories:{get:()=>({projectId:'p'})},runtime});
+  let value={id:'session-cancel',projectId:'p',sessionMemoryId:'m',state:'idle',agentId:'agent-cancel',assistantConfiguration:configuration,mcpIds:[],nativeRef:null};
+  const service=createSessionExecutionService({sessions:{get:()=>value,setNativeRefIfAbsent:(_,ref)=>(value={...value,nativeRef:ref}),updateRuntime:(_,patch)=>{value={...value,...patch};return value;}},catalog:{getAgent:()=>assistant},projects:{get:()=>({rootPath:'/tmp',status:'active'})},sessionMemories:{get:()=>({projectId:'p'})},runtime});
   return {service,get value(){return value;}};
 }
 

@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {lstatSync,readFileSync,readdirSync} from 'node:fs';
 import path from 'node:path';
 import {DomainError} from '@/domain/errors';
-import {DEFAULT_GENERATION_SKILL,type GenerationSkills,type GenerationSkillView} from '@/application/ports/generation-skills';
+import {type GenerationSkills,type GenerationSkillView} from '@/application/ports/generation-skills';
 
 const validId = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const unavailable = () => new DomainError('GENERATION_SKILL_UNAVAILABLE','无法读取生成技能，请检查项目 skills 目录',503,true);
@@ -40,8 +40,7 @@ export function createGenerationSkills(root=path.join(process.cwd(),'skills')):G
     let names:string[];
     try{if(lstatSync(root).isSymbolicLink())throw unavailable();names=readdirSync(root,{withFileTypes:true}).filter(entry=>(entry.isDirectory()||entry.isSymbolicLink())&&validId.test(entry.name)).map(entry=>entry.name).sort();}catch{throw unavailable();}
     const skills:GenerationSkillView[]=names.map(id=>{const {content,...view}=read(id);return view;});
-    read(DEFAULT_GENERATION_SKILL);
-    return {defaultSkillId:DEFAULT_GENERATION_SKILL,skills};
+    return {defaultSkillId:null,skills};
   }};
 }
 export const generationSkills=createGenerationSkills();

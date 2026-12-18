@@ -64,10 +64,10 @@ test('resource HTTP and SSE APIs share identity across module copies and expose 
     const projects = createProjectRepository(f.db), sessions = createSessionRepository(f.db);
     const p = projects.create({ name: 'Granted project', description: null, kind: 'code', rootPath: f.a, status: 'active' });
     const hidden = projects.create({ name: 'Hidden project', description: null, kind: 'code', rootPath: f.b, status: 'active' });
-    const w = f.repository.save(null, { name: 'Granted workspace', projects: [{ rootPath: f.a }], defaultProjectIndex: 0 }, 'w1');
-    const hiddenW = f.repository.save(null, { name: 'Hidden workspace', projects: [{ rootPath: f.b }], defaultProjectIndex: 0 }, 'w2');
-    const ps = sessions.create({ projectId: p.id, purpose: '', agentId: null, agentSnapshot: null, mcpIds: [], mcpSnapshots: [] });
-    const hiddenPs = sessions.create({ projectId: hidden.id, purpose: '', agentId: null, agentSnapshot: null, mcpIds: [], mcpSnapshots: [] });
+    const w = f.repository.save(null, { name: 'Granted workspace', projects: [{ rootPath: f.a }] }, 'w1');
+    const hiddenW = f.repository.save(null, { name: 'Hidden workspace', projects: [{ rootPath: f.b }] }, 'w2');
+    const ps = sessions.create({ projectId: p.id, purpose: '', agentId: null, assistantConfiguration: null, mcpIds: [], mcpSnapshots: [] });
+    const hiddenPs = sessions.create({ projectId: hidden.id, purpose: '', agentId: null, assistantConfiguration: null, mcpIds: [], mcpSnapshots: [] });
     const ws = f.repository.createSession(w.id, undefined, '', 'ws1');
     const hiddenWs = f.repository.createSession(hiddenW.id, undefined, '', 'ws2');
     const catalog = createCatalogService({ projects, agents: { list: () => [] }, mcps: { list: () => [{ id: 'private-mcp' }] }, normalizeProjectRoot: value => value });
@@ -78,9 +78,9 @@ test('resource HTTP and SSE APIs share identity across module copies and expose 
     const workspaceServices = { ...f.service, events: activity };
     const savedLoader = Module._load;
     Module._load = function(id, ...args) {
+      if (id === './prompt-settings.server') return {promptSettings:{get(){throw Error('unexpected prompt settings read');},list(){throw Error('unexpected prompt generation read');}}};
       if (id === './composition-root.server' || id === '@/bootstrap/composition-root.server') return { services };
       if (id === './workspace.server' || id === '@/bootstrap/workspace.server') return { workspaceServices };
-      if (id === './project-rules.server' || id === '@/bootstrap/project-rules.server') return { projectRulesService: {} };
       if (id === '@/infrastructure/database/database.server') return { database: f.db };
       return savedLoader.call(this, id, ...args);
     };
@@ -91,8 +91,6 @@ test('resource HTTP and SSE APIs share identity across module copies and expose 
     const workspaceRoute = route('../src/app/api/workspaces/[[...segments]]/route.ts');
     const eventsRoute = route('../src/app/api/events/route.ts');
     const projectRoute = route('../src/app/api/projects/[projectId]/route.ts');
-    const projectRulesRoute = route('../src/app/api/projects/[projectId]/agent-rules/route.ts');
-    const workspaceRulesRoute = route('../src/app/api/workspaces/[workspaceId]/projects/[projectId]/agent-rules/route.ts');
     const actor = require(actorPath);
     const admin = await auth.login({ name: 'admin', password: 'admin' });
     management = createUserManagementService({ users, auth, passwords: userPasswords, guestMode: true,
@@ -130,10 +128,6 @@ test('resource HTTP and SSE APIs share identity across module copies and expose 
     await expectForbidden(projectRoute.DELETE(guestRequest('DELETE'), projectParams));
     for (const [method, segments] of [['POST', []], ['PUT', [w.id]], ['DELETE', [w.id]]]) {
       await expectForbidden(workspaceRoute[method](guestRequest(method), { params: Promise.resolve({ segments }) }));
-    }
-    for (const method of ['POST', 'PUT', 'PATCH']) {
-      await expectForbidden(projectRulesRoute[method](guestRequest(method), projectParams));
-      await expectForbidden(workspaceRulesRoute[method](guestRequest(method), { params: Promise.resolve({ workspaceId: w.id, projectId: w.projects[0].id }) }));
     }
     const sessionResponse = await workspaceRoute.POST(guestRequest('POST', { purpose: 'Private guest session' }), { params: Promise.resolve({ segments: [w.id, 'sessions'] }) });
     assert.equal(sessionResponse.status, 201);

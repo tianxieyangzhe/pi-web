@@ -20,12 +20,12 @@ for (const scope of ['project', 'workspace']) test(`${scope} messages API return
     if (scope === 'project') {
       const projects = createProjectRepository(f.db), sessions = createSessionRepository(f.db);
       owner = projects.create({ name: 'P', description: null, kind: 'code', rootPath: f.a, status: 'active' }).id;
-      id = sessions.create({ projectId: owner, purpose: '', agentId: null, agentSnapshot: null, mcpIds: [], mcpSnapshots: [] }).id;
+      id = sessions.create({ projectId: owner, purpose: '', agentId: null, assistantConfiguration: null, mcpIds: [], mcpSnapshots: [] }).id;
       service = createSessionExecutionService({ sessions, projects, catalog: {}, runtime: f.runtime });
       await service.open(id, 'open');
     } else {
       service = createWorkspaceService({ repository: f.repository, runtime: f.runtime, directories: workspaceDirectories });
-      owner = (await service.save(null, { name: 'W', projects: [{ rootPath: f.a }], defaultProjectIndex: 0 }, 'create')).id;
+      owner = (await service.save(null, { name: 'W', projects: [{ rootPath: f.a }] }, 'create')).id;
       id = service.createSession(owner, {}, 'create').id;
       assert.deepEqual((await service.messages(owner, id)).tokenUsage, { totalTokens: 0, complete: true });
       await service.open(owner, id);
@@ -82,14 +82,14 @@ for (const scope of ['project', 'workspace']) test(`${scope} messages/SSE report
     if (scope === 'project') {
       const projects = createProjectRepository(f.db), sessions = createSessionRepository(f.db);
       owner = projects.create({ name: 'P', description: null, kind: 'code', rootPath: f.a, status: 'active' }).id;
-      id = sessions.create({ projectId: owner, purpose: '', agentId: null, agentSnapshot: null, mcpIds: [], mcpSnapshots: [] }).id;
+      id = sessions.create({ projectId: owner, purpose: '', agentId: null, assistantConfiguration: null, mcpIds: [], mcpSnapshots: [] }).id;
       rebuild=()=>createSessionExecutionService({ sessions, projects, catalog: {}, runtime: f.runtime });
       service = rebuild();
       lease = await service.open(id, 'open');
     } else {
       rebuild=()=>createWorkspaceService({ repository: f.repository, runtime: f.runtime, directories: workspaceDirectories });
       service = rebuild();
-      owner = (await service.save(null, { name: 'W', projects: [{ rootPath: f.a }], defaultProjectIndex: 0 }, 'create')).id;
+      owner = (await service.save(null, { name: 'W', projects: [{ rootPath: f.a }] }, 'create')).id;
       id = service.createSession(owner, {}, 'create').id;
       lease = await service.open(owner, id);
     }
@@ -197,9 +197,9 @@ for (const scope of ['project', 'workspace']) test(`${scope} messages derives la
     if(scope==='project'){
       projects=createProjectRepository(f.db);sessions=createSessionRepository(f.db);
       owner=projects.create({name:'P',description:null,kind:'code',rootPath:f.a,status:'active'}).id;
-      id=sessions.create({projectId:owner,purpose:'',agentId:null,agentSnapshot:null,mcpIds:[],mcpSnapshots:[]}).id;
+      id=sessions.create({projectId:owner,purpose:'',agentId:null,assistantConfiguration:null,mcpIds:[],mcpSnapshots:[]}).id;
     }else{
-      const setup=build();owner=(await setup.save(null,{name:'W',projects:[{rootPath:f.a}],defaultProjectIndex:0},'create')).id;id=setup.createSession(owner,{},'create').id;
+      const setup=build();owner=(await setup.save(null,{name:'W',projects:[{rootPath:f.a}]},'create')).id;id=setup.createSession(owner,{},'create').id;
     }
     service=build();if(scope==='project')await service.open(id,'open');else await service.open(owner,id);
     assert.equal((await read()).latestRunUsage,null,'missing execution boundary must not guess the last user turn');

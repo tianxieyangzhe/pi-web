@@ -31,13 +31,13 @@ async function setup(mode, actualRuntime) {
   if (mode === 'workspace') {
     service = createWorkspaceService({ repository: f.repository, runtime, directories: { ...require('../src/infrastructure/workspaces/directories.server.ts').workspaceDirectories }, contextFiles: store,
       readContextFile(workspaceId, reference) { const p = f.repository.get(workspaceId)?.projects.find(p => p.id === reference.projectId); if (!p) throw new (require('../src/domain/errors.ts').DomainError)('REFERENCE_OUTSIDE_SCOPE', 'wrong scope', 403, true); return read(p.rootPath)(reference); } });
-    owner = await service.save(null, { name: 'W', projects: [{ rootPath: f.a }], defaultProjectIndex: 0 }, 'create');
+    owner = await service.save(null, { name: 'W', projects: [{ rootPath: f.a }] }, 'create');
     session = service.createSession(owner.id, {}, 'create'); lease = await service.open(owner.id, session.id);
     route = createWorkspaceApi(service);
   } else {
     projects = createProjectRepository(f.db); sessions = createSessionRepository(f.db);
     owner = projects.create({ name: 'P', description: null, kind: 'code', rootPath: f.a, status: 'active' });
-    session = sessions.create({ projectId: owner.id, purpose: 'context', agentId: null, agentSnapshot: null, mcpIds: [], mcpSnapshots: [] });
+    session = sessions.create({ projectId: owner.id, purpose: 'context', agentId: null, assistantConfiguration: null, mcpIds: [], mcpSnapshots: [] });
     if (actualRuntime) {
       const { initializeSession } = require('./support/initialize-pi-session.ts');
       const manager = initializeSession('fixture', f.a, f.root);

@@ -12,9 +12,7 @@ export type Project = {
   writeETag?: string;
 };
 
-export type AgentDefinition=import("../../src/domain/models").AgentDefinition;
-export type Agent={readOnly?:boolean;id:string;name:string;description:string|null;kind:"project"|null;projectId:string|null;sourceTemplateId:string|null;definition:AgentDefinition|null;legacySource?:string|null;contentSha256:string|null;revision:number;status:ResourceStatus;writeETag?:string};
-export type AgentSnapshot={agentId:string;name:string;description:string|null;revision:number;kind:"project";projectId:null;contentSha256:string;definition:AgentDefinition};
+export type Agent=import('../../src/domain/models').Agent & {readOnly:boolean;writeToken:string;writeETag:string};
 
 export type Mcp = {
   id: string;
@@ -29,7 +27,6 @@ export type Session = import("../../src/domain/session-preview").SessionPreview 
   archived:boolean;organizationETag:string;
   lastOpenedAt:string|null;
   id:string;projectId:string;purpose:string;agentId:string|null;
-  agentSnapshot?:Omit<AgentSnapshot,'definition'>|{agentId:string;revision:number;legacy:true}|null;
   status:'open'|'closed';
   createdAt:string;updatedAt:string;writeETag:string;
   allowedActions:import('../../src/domain/session-tools').SessionActions;

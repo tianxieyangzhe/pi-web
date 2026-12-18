@@ -4,7 +4,11 @@
 
 ## 准备
 
-只部署产物时，在兼容生产平台的构建机执行 `npm ci && npm run release`，将 `release/` 内容部署到固定应用目录。服务器无需源码、安装依赖或构建；配置另行提供。在发布目录可用 `node scripts/systemd.cjs render` 和 `node scripts/systemd.cjs install` 替代下面的 `npm run systemd -- ...`，其余参数不变。\n\n保留源码部署时，以将来运行服务的用户准备应用目录、配置与依赖：
+- **源码部署**　在应用目录使用运行服务的账号执行下方命令。构建需要完整依赖。
+- **已有发布包**　确认 `server.js`、`scripts/systemd.cjs`、`scripts/start-systemd.sh` 及生产依赖齐全。无依赖包先执行 `npm ci --omit=dev`，无需重新构建。
+- **新发布包**　当前打包流程仍引用已删除的文件，见[发布状态](../docs/15-packaging.md#当前发布状态)。
+
+发布目录中请将下文的 `npm run systemd --` 换成 `node scripts/systemd.cjs`。源码构建命令如下。
 
 ```bash
 cd /srv/ai-workspace
@@ -12,7 +16,9 @@ npm ci
 npm run build
 ```
 
-保持应用目录稳定。`WorkingDirectory` 和 `INIT_CWD` 都指向该目录；本地 `models.json`、`settings.json` 优先于服务用户 HOME 下的 `~/.pi/agent/` 对应文件。Pi 认证和全局配置使用**服务运行用户**的 HOME。已有 `.data`、Agent 文件、journal、Pi 原生会话文件和项目目录应继续由该用户访问，不删除或重新初始化。新机器构建仍需完整构建依赖，不要先用 `npm ci --omit=dev`。
+- 保持 `WorkingDirectory` 和 `INIT_CWD` 一致，保留 `.data/`、`users/`、`images/` 以及项目目录的访问权限。
+- `models.json` 和 `settings.json` 共用一个来源目录。本地有任意一份就只读本地，两份都没有时才查服务账号的 `~/.pi/agent/`。
+- 启动前限制网络访问。默认关闭登录，能访问服务的人会直接进入管理员工作台。
 
 生产模型配置不依赖 `.env` 文件。模型使用 `models.json`、`settings.json` 与 Pi 原生认证来源；配置中显式引用环境变量时，通过服务环境提供。unit 不复制任何密钥。不加载交互式 shell 的 `.bashrc`/nvm，生成时固定当前 Node 的绝对路径及 PATH，升级 Node 后需重新生成 unit。
 
@@ -63,9 +69,11 @@ npm run systemd -- install --name my-workspace --port 3100 --host 0.0.0.0
 
 可用 `--app-dir /absolute/path` 指定安装位置（该位置须有完整项目与脚本）。默认是脚本所在仓库。路径含空格、`%`、`$` 时由生成器做 systemd 转义。
 
-服务退出失败后等待 5 秒重启；60 秒内最多 5 次启动。缺构建或配置错误时先看 journal，修复后执行 `systemctl --user reset-failed ai-workspace` 再启动。日志由 journald 管理。停止时 SIGTERM 发给 Node 及其工具进程，最多等待 120 秒；不承诺强制停机时正在执行的模型请求成功结束，重开时仍按应用恢复/unknown 契约核对。
+服务退出失败后等待 5 秒重启；60 秒内最多 5 次启动。缺构建或配置错误时先看 journal，修复后执行 `systemctl --user reset-failed ai-workspace` 再启动。日志由 journald 管理。停止时 SIGTERM 发给 Node 及其工具进程，最多等待 120 秒；不承诺强制停机时正在执行的模型请求成功结束，重新连接后先核对会话历史和工具副作用，避免重复发送。
 
-升级时先停止服务，再更新依赖和构建，最后启动，避免在运行中覆盖 `.next`：
+下方命令仅适用于源码部署。更新已有发布包时，在停止服务后替换程序文件，按包类型准备依赖，再启动。
+
+源码升级时先停止服务，再更新依赖和构建，最后启动，避免在运行中覆盖 `.next`：
 
 ```bash
 systemctl --user stop ai-workspace.service
@@ -74,7 +82,7 @@ npm run build
 systemctl --user start ai-workspace.service
 ```
 
-系统服务使用相应的 `sudo systemctl` 命令。构建不等于数据库迁移授权；历史库不兼容时按迁移指南单独处理。脚本不会自动修改历史数据。
+系统服务使用相应的 `sudo systemctl` 命令。构建不等于数据库迁移授权；历史库不兼容时保留原库，按[兼容边界](../docs/20-platform.md#数据库兼容)单独处理。脚本不会自动修改历史数据。
 
 移除用户服务只移除 unit，保留应用与全部数据：
 

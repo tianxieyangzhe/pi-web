@@ -13,7 +13,7 @@ import { digest, exactKeys, parseWorkspaceConfiguration, workspaceETag, workspac
 import type { WorkspaceDirectories, WorkspaceRepository } from "./ports/workspace";
 import type { PiRuntimePort, SessionRuntimeInput } from "./ports/pi-runtime";
 import type { PiContextPort } from "./ports/pi-context";
-import type { JsonObject, Session, SessionState } from "@/domain/models";
+import type { JsonObject, SessionState } from "@/domain/models";
 import { assertAdminActor, assertVisibleWorkspace, currentIdentity, guestFixedTools } from './user-actor';
 import { userDirectoryFor, userFileContext } from './user-files-service';
 import { userActivities } from '@/infrastructure/auth/user-activities.server';
@@ -26,7 +26,7 @@ type Runtime = PiRuntimePort & PiContextPort & Partial<Pick<SessionToolsRuntimeP
 type RequestIdentity={key:string;hash:string};
 import { parseToolOptions, toolOptionsForDigest, type PrepareToolRun } from './tool-catalog-service';
 
-export function createWorkspaceService(d: { archives?:import('./ports/session-archive').SessionArchiveStore; prepareTools?: PrepareToolRun; projectRules?:import('./ports/project-rules').ProjectRulesStore; findProject?:(id:string)=>import('@/domain/models').Project|null; assistants?:import("./ports/session-assistant").SessionAssistantAccess; contextFiles?:SessionContextFilesStore; readContextFile?:(workspaceId:string,reference:{projectId:string;path:string})=>{name:string;bytes:Buffer}; assertWritable?:()=>void; repository: WorkspaceRepository; directories: WorkspaceDirectories; runtime: Runtime; sessionFiles?:ReturnType<typeof import('./session-file-service').createSessionFileService>; openHistory?:import('./ports/session-open-history').SessionOpenHistory; preview?:(value:WorkspaceSession)=>import('@/domain/session-preview').SessionPreview; projectChanges?: (workspaceId:string,projectId:string)=>Promise<{isGitRepository:boolean;status:string;workingPatch:string;stagedPatch:string;truncated:boolean}>; listFiles?: (workspaceId:string,projectId:string,path:string)=>Promise<unknown>; readFile?: (workspaceId:string,projectId:string,path:string)=>Promise<import('@/domain/file-preview').FilePreview>; openFile?: (workspaceId:string,projectId:string,path:string)=>Promise<{opened:true}>; downloadFile?: (workspaceId:string,projectId:string,path:string)=>Promise<import('@/domain/file-preview').FileDownload>; resolveReference?: (workspaceId:string,reference:{projectId:string;path:string})=>ProjectReferenceTarget }) {
+export function createWorkspaceService(d: { archives?:import('./ports/session-archive').SessionArchiveStore; prepareTools?: PrepareToolRun; findProject?:(id:string)=>import('@/domain/models').Project|null; assistants?:import("./ports/session-assistant").SessionAssistantAccess; contextFiles?:SessionContextFilesStore; readContextFile?:(workspaceId:string,reference:{projectId:string;path:string})=>{name:string;bytes:Buffer}; assertWritable?:()=>void; repository: WorkspaceRepository; directories: WorkspaceDirectories; runtime: Runtime; sessionFiles?:ReturnType<typeof import('./session-file-service').createSessionFileService>; openHistory?:import('./ports/session-open-history').SessionOpenHistory; preview?:(value:WorkspaceSession)=>import('@/domain/session-preview').SessionPreview; projectChanges?: (workspaceId:string,projectId:string)=>Promise<{isGitRepository:boolean;status:string;workingPatch:string;stagedPatch:string;truncated:boolean}>; listFiles?: (workspaceId:string,projectId:string,path:string)=>Promise<unknown>; readFile?: (workspaceId:string,projectId:string,path:string)=>Promise<import('@/domain/file-preview').FilePreview>; openFile?: (workspaceId:string,projectId:string,path:string)=>Promise<{opened:true}>; downloadFile?: (workspaceId:string,projectId:string,path:string)=>Promise<import('@/domain/file-preview').FileDownload>; resolveReference?: (workspaceId:string,reference:{projectId:string;path:string})=>ProjectReferenceTarget }) {
   const r=d.repository, rt=d.runtime;
   const organization=createSessionOrganization('workspace',d.archives,{list:ownerId=>{assertVisibleWorkspace(ownerId);return r.sessions(ownerId);},reorder:r.reorderCreatedAt?(...args)=>r.reorderCreatedAt!(...args):undefined});
   const running = new Map<string,{kind:'message'|'compact'|'model'|'context';done:Promise<void>;request?:RequestIdentity}>();
@@ -41,21 +41,18 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
   const compactState = new Map<string,'idle'|'running'|'failed'|'cancelled'>();
   function scope(workspaceId:string,id:string,allowDeleting=false) { assertVisibleWorkspace(workspaceId); const value=r.session(workspaceId,id); if(!value)throw new DomainError('NOT_FOUND','工作区会话不存在',404,true);if(!allowDeleting)assertSessionAvailable(id);return value; }
   function state(value:WorkspaceSession):SessionState { return running.has(value.id)?running.get(value.id)!.kind==='message'?'running':'idle':states.get(value.id)??(value.nativeRef?'idle':'not_started'); }
-  function input(value:WorkspaceSession):SessionRuntimeInput {
+  function input(value:WorkspaceSession,requireActive=false):SessionRuntimeInput {
     const workspace=r.get(value.workspaceId);if(!workspace)throw new DomainError('NOT_FOUND','工作区不存在',404,true);
     const project=workspace.projects.find(p=>p.id===value.defaultProjectId);if(!project)throw new DomainError('START_PROJECT_UNAVAILABLE','默认项目不可用',409,true);
     // Runtime adapter only: no independent Project or Session is created by this projection.
-    const session:Session={id:value.id,projectId:value.defaultProjectId,purpose:value.purpose,state:state(value),nativeRef:value.nativeRef,status:value.endedAt?'closed':'open',endedAt:value.endedAt,createdAt:value.createdAt,updatedAt:value.createdAt,lastActivityAt:null,agentId:null,agentSnapshot:null,mcpIds:[],mcpSnapshots:[],nativeMetadata:{}};
-    const assistant=d.assistants?.resolve({scope:'workspace',ownerId:value.workspaceId,sessionId:value.id})??null;
-    session.agentSnapshot=assistant;session.agentId=assistant?.agentId??null;
-    const configured=d.projectRules?workspaceAssistantContext(assistant,workspace,project.id,d.projectRules,d.findProject??(()=>null)):undefined;
-    const rules=new Map<string,string>();
-    if(assistant?.definition.scope==='workspace')for(const p of assistant.definition.projects??[]){if(!workspace.projects.some(item=>item.id===p.id))throw new DomainError('ROLE_BINDING_INVALID','助手项目已不属于工作区，请更新助手',409,true);rules.set(p.id,p.rules);}
-    else if(assistant?.definition.projects?.[0])rules.set(project.id,assistant.definition.projects[0].rules);
+    const session:SessionRuntimeInput['session']={id:value.id,projectId:value.defaultProjectId,purpose:value.purpose,state:state(value),nativeRef:value.nativeRef,status:value.endedAt?'closed':'open',endedAt:value.endedAt,createdAt:value.createdAt,updatedAt:value.createdAt,lastActivityAt:null,agentId:null,assistantConfiguration:null,mcpIds:[],mcpSnapshots:[],nativeMetadata:{}};
+    const assistant=d.assistants?.resolve({scope:'workspace',ownerId:value.workspaceId,sessionId:value.id},requireActive)??null;
+    session.assistantConfiguration=assistant;session.agentId=assistant?.agentId??null;
+    const configured=workspaceAssistantContext(assistant,workspace,project.id,d.findProject??(()=>null));
     if(value.nativeRef && value.nativeRef.cwd!==project.rootPath)throw new DomainError('NO_NATIVE_REF','默认目录与原生身份不一致',409,true);
     const identity = currentIdentity();
     const callerContext = identity && identity.user.name !== 'admin' ? userFileContext(identity.user.name)+"\n工作区成员项目的同级普通项目目录可作为依赖只读检索；这些目录不是工作区成员，不得修改。父目录自身及其文件不在授权范围，敏感文件仍拒绝。" : undefined;
-    return {session,workingDirectory:project.rootPath,allowProjectRead:true,allowProjectWrite:!callerContext,nativeCodingTools:!callerContext,callerContext,assistantContext:configured,workspace:{id:workspace.id,defaultProjectId:project.id,projects:configured?.projects??workspace.projects,prompt:configured?.prompt??workspacePrompt(workspace,project.id,rules,assistant?.definition.workspaceRules??'')}};
+    return {session,workingDirectory:project.rootPath,allowProjectRead:true,allowProjectWrite:!callerContext,nativeCodingTools:!callerContext,callerContext,assistantContext:configured,workspace:{id:workspace.id,defaultProjectId:project.id,projects:configured?.projects??workspace.projects,prompt:configured?.prompt??workspacePrompt(workspace,project.id)}};
   }
   const requests=new Map<string,{hash:string;promise:Promise<unknown>;error?:unknown}>();
   const runBoundaries=new Map<string,{runId:string;before:string[];after?:string[];complete:boolean}>();
@@ -71,14 +68,14 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
   async function release(id:string) { const observer=observed.get(id);observer?.unsubscribe();observed.delete(id);const handle=rt.getHandle(id);if(handle)await rt.close(handle); }
   const presence=new SessionPresence({busy:id=>isSessionDeleting(id)||running.has(id)||opened.has(id),release});
   const events=new SessionEvents(presence,undefined,id=>({running:running.get(id)?.kind==='message',compacting:running.get(id)?.kind==='compact',steering:rt.getHandle(id)?rt.steeringQueue?.(rt.getHandle(id)!)??[]:[]}));
-  async function handleFor(value:WorkspaceSession) {
+  async function handleFor(value:WorkspaceSession,requireActive=false) {
     assertSessionAvailable(value.id);
     if(ending.has(value.id))throw new DomainError('SESSION_BUSY','会话正在结束',409,true);
     if(configuring.has(value.workspaceId))throw new DomainError('WORKSPACE_BUSY','工作区配置正在更新',409,true);
     let opening=opened.get(value.id);
     if(!opening){
       opening=(async()=>{
-        const setup=input(value);
+        const setup=input(value,requireActive);
         for(const project of setup.workspace!.projects)await d.directories.normalize(project.rootPath);
         let handle=rt.getHandle(value.id,setup);
         if(handle&&!running.has(value.id)&&!rt.isBusy?.(handle))await rt.refreshModel?.(handle);
@@ -165,11 +162,11 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
     sessions:(workspaceId:string)=>r.sessions(workspaceId).map(dto),
     session:(workspaceId:string,id:string)=>dto(scope(workspaceId,id)),
     createSession(workspaceId:string,body:Record<string,unknown>,key:string) {
-      exactKeys(body,['defaultProjectId','purpose']);
+      exactKeys(body,['defaultProjectId','purpose','assistantId']);
       if(!key)throw new DomainError('PRECONDITION_REQUIRED','缺少 Idempotency-Key',428,true);
       if(configuring.has(workspaceId))throw new DomainError('WORKSPACE_BUSY','工作区配置正在更新',409,true);
       if(body.defaultProjectId!==undefined&&typeof body.defaultProjectId!=='string'||body.purpose!==undefined&&(typeof body.purpose!=='string'||body.purpose.length>500))throw new DomainError('INVALID_INPUT','会话创建参数无效',400,true);
-      return dto(r.createSession(workspaceId,body.defaultProjectId as string|undefined,String(body.purpose??'工作区会话'),key));
+      return dto(r.createSession(workspaceId,body.defaultProjectId as string|undefined,String(body.purpose??'工作区会话'),key,body.assistantId===undefined?'agent_default':typeof body.assistantId==='string'&&body.assistantId?body.assistantId:(()=>{throw new DomainError('INVALID_INPUT','助手身份无效',400,true);})()));
     },
     async open(workspaceId:string,id:string) {
       if(ending.has(id))throw new DomainError('SESSION_BUSY','会话正在结束或删除',409,true);
@@ -232,7 +229,7 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
         const references=parseMessageReferences(body.references,new Set(workspace.projects.map(p=>p.id)),d.resolveReference?reference=>d.resolveReference!(workspaceId,reference):undefined);
         if (options && !d.prepareTools) throw new DomainError('TOOL_UNAVAILABLE','当前运行时未装配工具选择',409,true);
         const tools = options && await d.prepareTools!(options, fixed ? false : toolSearch === true, () => fixed ? { read: [...workspace.projects.map(project => project.rootPath), userDirectoryFor(guest!.name)], write: [userDirectoryFor(guest!.name)], siblingProjects: workspace.projects.map(project=>project.rootPath) } : workspace.projects.map(project => project.rootPath), fixed ? guestRuntimeCatalog() : undefined);
-        const handle=await handleFor(value);
+        const handle=await handleFor(value,true);
         if(body.webSearch===true){if(!rt.validateWebSearch)throw new DomainError('WEB_SEARCH_UNSUPPORTED','当前运行时不支持服务端搜索，请关闭联网搜索',422,true);rt.validateWebSearch(handle);}
         if(!fixed&&body.toolSearch===true){if(!rt.validateToolSearch)throw new DomainError('TOOL_SEARCH_UNAVAILABLE','当前运行时未装配工具搜索，请关闭工具搜索或重启服务',422,true);rt.validateToolSearch();}
         if(guest)userActivities.track(guest.userId,{abort(){void rt.interrupt(handle);},done});

@@ -14,6 +14,7 @@ export class SessionEvents {
   private connections = new Map<string, { sessionId: string; leaseId: string; challenge: string | null; deadline: number; send: (frame: SubscriptionFrame) => void; close: () => void }>();
   private metrics = processState.__sessionRunMetricsV1 ??= new Map<string, RunSnapshot>();
   private runs = new Map<string, { id: string; sequence: number; started: boolean }>();
+  private entryLinks = new Map<string, Map<string, SessionEvent>>();
   constructor(private presence: { assertLease: (id: string, lease: string) => void; renew: (id: string, lease: string) => void; release: (id: string, lease: string) => void }, private clock = () => performance.now(),private activity:(sessionId:string)=>unknown=()=>null) {}
 
   activitySnapshot(sessionId:string) { return this.activity(sessionId) as {running?:boolean;compacting?:boolean}|null; }
@@ -36,6 +37,11 @@ export class SessionEvents {
       const stats=this.metrics.get(sessionId);
       const runMetrics=stats?{...(stats.start.payload as object),durationMs:0,input:null,output:null,cacheRead:null,cacheWrite:null,totalTokens:null,complete:false,...(stats.latest?.payload as object??{}),...(stats.latest?.type==='run_metrics'?{}:{durationMs:((stats.latest?.payload as {durationMs:number}|undefined)?.durationMs??0)+Math.max(0,this.clock()-stats.at)})}:null;
       send({ event: "ready", data: { connectionId,activity:this.activity(sessionId),runMetrics } });
+      // A reconnecting page can still hold a partial message from its old lease.
+      // Replay confirmed identities even if their original run has already ended.
+      for (const link of this.entryLinks.get(sessionId)?.values() ?? []) {
+        send({ event: "message", data: { ...link, runId: null, sequence: null } });
+      }
       if(stats){
         send({event:'message',data:{...stats.start,runId:null,sequence:null}});
         if(stats.latest){
@@ -50,7 +56,7 @@ export class SessionEvents {
     } catch (error) { close(); throw error; }
     return close;
   }
-  closeSession(sessionId:string,forgetMetrics=false){if(forgetMetrics)this.metrics.delete(sessionId);this.runs.delete(sessionId);for(const c of [...this.connections.values()])if(c.sessionId===sessionId){try{c.send({event:"message",data:{sessionId,runId:null,sequence:null,type:"session_closed",entryId:null,temporaryId:null,payload:{status:"closed"}}});}catch{/* A broken transport still releases its lease. */}finally{c.close();}}}
+  closeSession(sessionId:string,forgetMetrics=false){this.entryLinks.delete(sessionId);if(forgetMetrics)this.metrics.delete(sessionId);this.runs.delete(sessionId);for(const c of [...this.connections.values()])if(c.sessionId===sessionId){try{c.send({event:"message",data:{sessionId,runId:null,sequence:null,type:"session_closed",entryId:null,temporaryId:null,payload:{status:"closed"}}});}catch{/* A broken transport still releases its lease. */}finally{c.close();}}}
   // Public for controlled-clock lifecycle tests; only the server invokes this.
   ping(connectionId: string) {
     const c = this.connections.get(connectionId); if (!c) return;
@@ -64,6 +70,11 @@ export class SessionEvents {
     this.presence.renew(sessionId, c.leaseId); c.challenge = null;
   }
   publish(sessionId: string, event: SessionEvent) {
+    if (event.type === 'entry_link' && event.temporaryId && event.entryId) {
+      let links = this.entryLinks.get(sessionId);
+      if (!links) { links = new Map(); this.entryLinks.set(sessionId, links); }
+      links.set(event.temporaryId, event);
+    }
     if(event.type==='run_started')this.metrics.set(sessionId,{start:event,latest:null,at:this.clock()});
     if(event.type==='run_progress'||event.type==='run_metrics'){const stats=this.metrics.get(sessionId);if(stats&&(stats.start.payload as {requestId:string}).requestId===(event.payload as {requestId:string}).requestId){stats.latest=event;stats.at=this.clock();}}
     if (['session_state','agent_start','agent_settled','complete','error','entry_appended','entry_link','context_changed','thinking_level_changed','compaction_start','compaction_end'].includes(event.type)) applicationChanges.publish({topic:'session',key:sessionId});

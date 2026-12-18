@@ -1,8 +1,8 @@
+import {promptSettings} from './prompt-settings.server';
 import 'server-only';
 import { grantedIds } from '@/application/user-actor';
 import { services } from './composition-root.server';
 import { workspaceServices } from './workspace.server';
-import { projectRulesService } from './project-rules.server';
 import { database } from '@/infrastructure/database/database.server';
 import { createApplicationEventQueries } from '@/infrastructure/database/application-event-queries';
 import { DomainError } from '@/domain/errors';
@@ -20,6 +20,8 @@ export function resolveApplicationResource(resource: string): ResourceSubscripti
     read: () => queries.navigation(id => services.execution.events.activitySnapshot(id)?.running === true, id => workspaceServices.events.activitySnapshot(id)?.running === true, { projectIds: grantedIds('project'), workspaceIds: grantedIds('workspace') }),
     matches: change => change.topic === 'catalog' || change.topic === 'sessions' || change.topic === 'session',
   };
+  const prompt=/^\/api\/(projects|workspaces)\/([^/]+)\/prompt-settings(\/generations)?$/.exec(resource);
+  if(prompt){const scope={kind:prompt[1]==='projects'?'project' as const:'workspace' as const,id:prompt[2]};return {read:()=>prompt[3]?promptSettings.list(scope):promptSettings.get(scope),matches:change=>change.topic==='catalog'||change.key===`${scope.kind}:${scope.id}`&&change.topic===(prompt[3]?'prompt-generations':'prompt-settings')};}
   const sessions = /^\/api\/(projects|workspaces)\/([^/]+)\/sessions$/.exec(resource);
   if (sessions) {
     const [,kind,id] = sessions;
@@ -42,13 +44,6 @@ export function resolveApplicationResource(resource: string): ResourceSubscripti
       },
       matches:change=>change.key===sessionId&&(part==='messages'?change.topic==='session':change.topic==='context-files')||change.topic==='sessions'&&(part==='messages'||!queries.ownsSession(kind as 'projects'|'workspaces',ownerId,sessionId)),
     };
-  }
-  const projectRules = /^\/api\/projects\/([^/]+)\/agent-rules$/.exec(resource);
-  const workspaceRules = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)\/agent-rules$/.exec(resource);
-  if (projectRules || workspaceRules) {
-    const identity = projectRules ? { scope: 'project' as const, projectId: projectRules[1] } : { scope: 'workspace' as const, workspaceId: workspaceRules![1], projectId: workspaceRules![2] };
-    const key = JSON.stringify(identity.scope === 'project' ? ['project',identity.projectId] : ['workspace',identity.workspaceId,identity.projectId]);
-    return { read: () => projectRulesService.read(identity), matches: change => change.topic === 'rules' && change.key === key || change.topic === 'catalog' };
   }
   throw new DomainError('INVALID_INPUT','不支持的订阅资源',400,true);
 }

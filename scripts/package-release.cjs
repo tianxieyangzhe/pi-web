@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
-const schemas=['core-schema.sql','role-schema.sql','workspace-schema.sql','image-schema.sql','image-schema-v1.sql','users-schema.sql','guest-sessions-schema.sql'];
+const schemas=['core-schema.sql','workspace-schema.sql','assistant-schema.sql','image-schema.sql','image-schema-v1.sql','users-schema.sql','guest-sessions-schema.sql'];
 const documentFiles=['document-worker.cjs','assets/NotoSansSC.ttf','assets/OFL.txt'];
 function packageRelease(root,destination=path.join(root,'release'),{withoutNodeModules=false}={}){
  root=path.resolve(root);destination=path.resolve(destination);
@@ -26,11 +26,11 @@ function packageRelease(root,destination=path.join(root,'release'),{withoutNodeM
  if(withoutNodeModules)excluded.add('node_modules');
  fs.cpSync(standalone,destination,{recursive:true,filter:source=>{
   const relative=path.relative(standalone,source),first=relative.split(path.sep)[0];
-  return !excluded.has(first)&&!first.startsWith('.env');
+  return path.basename(source).toLowerCase()!=='agents.md'&&!excluded.has(first)&&!first.startsWith('.env');
  }});
  if(withoutNodeModules)for(const name of ['package.json','package-lock.json'])fs.copyFileSync(path.join(root,name),path.join(destination,name));
  fs.cpSync(path.join(build,'static'),path.join(destination,buildRelative,'static'),{recursive:true});
- if(fs.existsSync(path.join(root,'public')))fs.cpSync(path.join(root,'public'),path.join(destination,'public'),{recursive:true});
+ if(fs.existsSync(path.join(root,'public')))fs.cpSync(path.join(root,'public'),path.join(destination,'public'),{recursive:true,filter:source=>path.basename(source).toLowerCase()!=='agents.md'});
  fs.mkdirSync(path.join(destination,'runtime/database'),{recursive:true});
  for(const name of schemas)fs.copyFileSync(path.join(root,'src/infrastructure/database',name),path.join(destination,'runtime/database',name));
  for(const file of requiredDocumentFiles){

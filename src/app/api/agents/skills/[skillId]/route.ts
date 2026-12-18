@@ -1,9 +1,9 @@
 import { assertAdminActor, withUserRequest } from '@/application/user-actor';
-import { services } from '@/bootstrap/composition-root.server';
+import {generationSkills} from '@/infrastructure/agents/generation-skills.server';
 import { dataResponse, errorResponse } from '@/shared/protocol/api';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export async function GET(_request:Request,{params}:{params:Promise<{skillId:string}>}) {
-  try{return await withUserRequest(_request,async()=>{assertAdminActor();return dataResponse(services.agentPreparation.skill((await params).skillId));});}
+  try{return await withUserRequest(_request,async()=>{assertAdminActor();return dataResponse(generationSkills.read((await params).skillId));});}
   catch(error){return errorResponse(error);}
 }

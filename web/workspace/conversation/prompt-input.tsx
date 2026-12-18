@@ -1,12 +1,13 @@
 import {Button} from '../../components/button';
 import { useIdentity } from '../../auth/login-gate';
 import { randomUUID } from '../../api/random-uuid';
-import { ArrowUp, ChevronDown, Globe, LoaderCircle, Square, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
-import type { MessageReference, ProjectMessageReference } from '../../../src/domain/message-references';
+import { ArrowUp, LoaderCircle, Square, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { InspectionControls } from '../inspector/inspection-controls';
+import { useContext, useEffect, useId, useImperativeHandle, useRef, useState, type Ref, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
+import type { MessageReference } from '../../../src/domain/message-references';
 import type { SessionContextFile } from '../../../src/application/ports/session-context-files';
-import type { Project } from '../../domain/models';
-import { ReferencePicker, ProjectReferencePicker, ResourceReferencePicker, readReference } from './reference-picker';
+import { ReferencePicker, AssistantPicker, readReference } from './reference-picker';
 import { attachmentOnlyMessage, clipboardFiles, validateAttachments } from './clipboard';
 import { InlineComposerEditor, type InlineEditorHandle } from './inline-composer-editor';
 import { attachmentIds, attachmentToken, composerText, type InlineAttachment } from './inline-composer-document';
@@ -22,22 +23,28 @@ const draftVersions = new Map<string, number>();
 export function shouldSubmitOnEnter(event: Pick<KeyboardEvent<HTMLElement>, 'key' | 'shiftKey' | 'nativeEvent'>, compositionActive: boolean) {
   return event.key === 'Enter' && !event.shiftKey && !compositionActive && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229;
 }
-export function PromptInput({ runOperation, placeholder, running, stopping = false, blocked = false, draftKey, blockedReason, inputHistory = [], onSubmit, onStop, referenceProjects = [], listReferenceFiles, assistantProjectId, assistantWorkspaceId, assistantName, onSelectAssistant, contextFiles, onAddContextFiles, onRemoveContextFile }: {
+export type ConversationInputHandle = {
+  onDragOver(event: DragEvent<HTMLElement>): void;
+  onDrop(event: DragEvent<HTMLElement>): void;
+  onPaste(event: ClipboardEvent<HTMLElement>): void;
+};
+export function PromptInput({ conversationInput, runOperation, placeholder, running, stopping = false, blocked = false, draftKey, blockedReason, inputHistory = [], onSubmit, onStop, assistantProjectId, assistantWorkspaceId, assistantName, onSelectAssistant, contextFiles, onRemoveContextFile }: {
+  conversationInput: Ref<ConversationInputHandle>;
   runOperation?: import('./use-session-tree').SessionOperationRunner;
   placeholder: string; running: boolean; stopping?: boolean; blocked?: boolean; draftKey?: string; blockedReason?: string;
   inputHistory?: readonly string[];
   onSubmit: (value: string, references: MessageReference[], webSearch?: boolean, toolSearch?: boolean, tools?: ToolOptions) => void | Promise<void>;
-  onStop?: () => void; referenceProjects?: Project[];
-  listReferenceFiles?: (projectId: string, path: string) => Promise<import('../../domain/models').ProjectFileListing>;
+  onStop?: () => void;
   assistantProjectId?:string; assistantWorkspaceId?:string; assistantName?:string;
   onSelectAssistant?:(id:string|null,signal:AbortSignal)=>Promise<void>;
   contextFiles: SessionContextFile[];
-  onAddContextFiles: (items: MessageReference[]) => Promise<void>;
   onRemoveContextFile: (id: string) => Promise<void>;
 }) {
   const identity = useIdentity();
+  const controls = useContext(InspectionControls);
   const canConfigureTools = identity?.permissions.canConfigureTools === true;
   const [value, setValue] = useState(() => draftKey ? drafts.get(draftKey) ?? '' : '');
+  const searchGroup = useId();
   const [searchMode, setSearchMode] = useState<'builtin' | 'tool' | 'none'>('builtin');
   const [catalog, setCatalog] = useState<ToolCatalog | null>(null);
   const [toolSelection, setToolSelection] = useState<string[] | null>(null);
@@ -68,7 +75,6 @@ export function PromptInput({ runOperation, placeholder, running, stopping = fal
       const withoutSearch = selectedTools.filter(id => id !== 'web_fetch');
       setToolSelection(mode === 'tool' ? [...withoutSearch, 'web_fetch'] : withoutSearch);
     }
-    editor.current?.focus();
   }
   const [submitting, setSubmitting] = useState(false), [savingFiles, setSavingFiles] = useState(false), [applyingAssistant,setApplyingAssistant]=useState(false), [referenceError, setReferenceError] = useState('');
   const [references,setReferences]=useState<File[]>([]);
@@ -83,7 +89,6 @@ export function PromptInput({ runOperation, placeholder, running, stopping = fal
     currentValue.current = next; setValue(next);
   }, [draftKey]);
   const filesDisabled = running || submitting || savingFiles || blocked || stopping;
-  const projectReferences = contextFiles.filter(item => item.source === 'project').map(item => ({ projectId: item.projectId!, path: item.path! }));
   function change(next: string) {
     currentValue.current = next; setValue(next);
     if (draftKey) { drafts.set(draftKey, next); draftVersions.set(draftKey, (draftVersions.get(draftKey) ?? 0) + 1); }
@@ -114,12 +119,6 @@ export function PromptInput({ runOperation, placeholder, running, stopping = fal
     const next=[...references,...files];
     validateAttachments(next,contextFiles.length);
     selectFiles(next);setReferenceError('');
-  }
-  function selectProjects(next: ProjectMessageReference[]) {
-    const removed = contextFiles.find(item => item.source === 'project' && !next.some(candidate => candidate.projectId === item.projectId && candidate.path === item.path));
-    const added = next.filter(item => !projectReferences.some(candidate => candidate.projectId === item.projectId && candidate.path === item.path));
-    if (removed) void mutateFiles(() => onRemoveContextFile(removed.id));
-    else if (added.length) void mutateFiles(() => onAddContextFiles(added));
   }
   async function submit(event?: FormEvent) {
     event?.preventDefault();
@@ -155,8 +154,11 @@ export function PromptInput({ runOperation, placeholder, running, stopping = fal
       }
     } finally { submitLock.current = false; setSubmitting(false); }
   }
-  function onPaste(event: ClipboardEvent<HTMLDivElement>) {
-    if (filesDisabled) return;
+  function pasteFiles(event: ClipboardEvent<HTMLElement>) {
+    if (filesDisabled) {
+      if (isFileDrag(event.clipboardData) || event.clipboardData.files.length) event.preventDefault();
+      return;
+    }
     try {
       const pasted = clipboardFiles(event.clipboardData);
       if (!pasted) return;
@@ -164,11 +166,11 @@ export function PromptInput({ runOperation, placeholder, running, stopping = fal
     } catch (error) { event.preventDefault(); setReferenceError(error instanceof Error ? error.message : '粘贴失败'); }
   }
   function isFileDrag(data: DataTransfer) { return Array.from(data.types).includes('Files') || Array.from(data.items).some(item => item.kind === 'file'); }
-  function onDragOver(event: DragEvent<HTMLFormElement>) {
+  function onDragOver(event: DragEvent<HTMLElement>) {
     if (!isFileDrag(event.dataTransfer)) return;
     event.preventDefault(); event.dataTransfer.dropEffect = filesDisabled ? 'none' : 'copy';
   }
-  function onDrop(event: DragEvent<HTMLFormElement>) {
+  function onDrop(event: DragEvent<HTMLElement>) {
     if (!isFileDrag(event.dataTransfer)) return;
     event.preventDefault(); if (filesDisabled) return;
     try {
@@ -178,6 +180,20 @@ export function PromptInput({ runOperation, placeholder, running, stopping = fal
       if (files.length) void addFiles(files);
     } catch (error) { setReferenceError(error instanceof Error ? error.message : '拖入文件失败'); }
   }
+  useImperativeHandle(conversationInput, () => ({
+    onDragOver, onDrop,
+    onPaste(event) {
+      // The inline editor handles its own paste before the event bubbles here.
+      if (event.defaultPrevented) return;
+      pasteFiles(event);
+      if (event.defaultPrevented) return;
+      const text = event.clipboardData.getData('text/plain');
+      if (text) {
+        event.preventDefault();
+        editor.current?.pasteText(text);
+      }
+    },
+  }));
   function onEscape(event: KeyboardEvent<HTMLFormElement>) {
     if(event.key==='Escape'&&!event.defaultPrevented&&!event.repeat&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!compositionActive.current&&!event.nativeEvent.isComposing&&event.nativeEvent.keyCode!==229&&running&&!stopping&&onStop){
       if(document.querySelector('dialog[open]')||Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]')).some(element=>!element.closest('[hidden], [aria-hidden="true"]')&&element.getClientRects().length>0))return;
@@ -186,7 +202,7 @@ export function PromptInput({ runOperation, placeholder, running, stopping = fal
   }
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
-      !compositionActive.current && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && !running && !submitting && !blocked && !submitLock.current && editor.current?.canRecallHistory(history.current !== null)) {
+      !compositionActive.current && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && !running && !submitting && !blocked && !submitLock.current && editor.current?.canRecallHistory(history.current !== null, event.key)) {
       let navigation = history.current;
       if (!navigation && event.key === 'ArrowUp' && inputHistory.length) { navigation = { items: [...inputHistory], index: inputHistory.length, draft: {value:currentValue.current,references} }; history.current = navigation; }
       if (navigation) {
@@ -200,22 +216,30 @@ export function PromptInput({ runOperation, placeholder, running, stopping = fal
     }
     if (shouldSubmitOnEnter(event, compositionActive.current)) { event.preventDefault(); void submit(); }
   }
-  return <form className="prompt-input flex w-full! flex-wrap items-start rounded-lg!" onKeyDownCapture={onEscape} onSubmit={submit} onDragOver={onDragOver} onDrop={onDrop}>
-    <InlineComposerEditor key={draftKey} editorRef={editor} attachments={references.map(fileAttachment)} value={value} onChange={event => { history.current = null; change(event.target.value);const ids=new Set(attachmentIds(event.target.value));setReferences(items=>items.filter(file=>ids.has(fileId(file)))); }} onCompositionStart={() => { compositionActive.current = true; }} onCompositionEnd={() => { compositionActive.current = false; }} onKeyDown={onKeyDown} onPaste={onPaste} placeholder={running ? '输入补充或纠正指令…' : placeholder} disabled={false} />
+  return <form className="prompt-input flex w-full! flex-wrap items-start rounded-lg!" onKeyDownCapture={onEscape} onSubmit={submit}>
+    <InlineComposerEditor key={draftKey} editorRef={editor} attachments={references.map(fileAttachment)} value={value} onChange={event => { history.current = null; change(event.target.value);const ids=new Set(attachmentIds(event.target.value));setReferences(items=>items.every(file=>ids.has(fileId(file)))?items:items.filter(file=>ids.has(fileId(file)))); }} onCompositionStart={() => { compositionActive.current = true; }} onCompositionEnd={() => { compositionActive.current = false; }} onKeyDown={onKeyDown} onPaste={pasteFiles} placeholder={running ? '输入补充或纠正指令…' : placeholder} disabled={false} />
     <div className="prompt-input__references min-w-0 flex-1 gap-x-3! gap-y-0.5! py-1! [&_.reference-picker__trigger]:py-0.5!">
-      {identity?.user?.name === 'admin' && <>
-        <ResourceReferencePicker key={`assistant:${draftKey}`} kind="assistant" assistantName={assistantName} projectId={assistantProjectId} workspaceId={assistantWorkspaceId} disabled={filesDisabled||!onSelectAssistant} onSelect={addFiles} onSelectAssistant={selectAssistant} />
-        <ResourceReferencePicker key={`skill:${draftKey}`} kind="skill" disabled={filesDisabled} onSelect={addFiles} />
-      </>}
+      {identity?.user?.name === 'admin' && <AssistantPicker key={`assistant:${draftKey}`} assistantName={assistantName} projectId={assistantProjectId} workspaceId={assistantWorkspaceId} disabled={filesDisabled||!onSelectAssistant} onSelectAssistant={selectAssistant} />}
       <ReferencePicker selected={references} onChange={selectFiles} projectCount={contextFiles.length} disabled={filesDisabled} />
-      <ProjectReferencePicker onDone={() => editor.current?.focus()} projects={referenceProjects} listFiles={listReferenceFiles} selected={projectReferences} onChange={selectProjects} uploadCount={contextFiles.length - projectReferences.length} disabled={filesDisabled} />
-      {canConfigureTools && <ToolPicker items={catalog?.items ?? null} selected={selectedTools} disabled={filesDisabled} error={catalogError} onToggle={toggleTool} />}
-      <label className={`relative inline-flex h-6 shrink-0 items-center self-center rounded border border-slate-200 bg-white shadow-none [text-shadow:none] ${searchMode !== 'none' ? 'text-sky-700' : 'text-slate-500'}`} title="内置搜索由服务端执行；工具搜索使用部署主机网络">
-        <Globe size={12} aria-hidden="true" className="pointer-events-none absolute left-1.5 top-1/2 -translate-y-1/2" />
-        <select aria-label="联网搜索" value={searchMode} disabled={filesDisabled} onChange={event => selectSearch(event.target.value as 'builtin' | 'tool' | 'none')} className="h-full! min-w-0 cursor-pointer appearance-none! rounded! border-0! bg-transparent! py-0! pr-5! pl-6! text-[11px]! leading-normal! font-normal! text-inherit! shadow-none! [text-shadow:none]! disabled:cursor-not-allowed disabled:opacity-50"><option value="builtin">内置搜索 · 服务端</option>{canConfigureTools && <option value="tool">工具搜索 · 应用端</option>}<option value="none">无搜索</option></select>
-        <ChevronDown size={10} aria-hidden="true" className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2" />
-      </label>
     </div>
+    {controls?.dataset.control === 'tools' && canConfigureTools && createPortal(
+      <ToolPicker items={catalog?.items ?? null} selected={selectedTools} disabled={filesDisabled} error={catalogError} onToggle={toggleTool} />,
+      controls
+    )}
+    {controls?.dataset.control === 'search' && createPortal(
+      <fieldset disabled={filesDisabled} className="space-y-1 disabled:opacity-50" title="内置搜索由服务端执行；工具搜索使用部署主机网络">
+        <legend className="sr-only">联网搜索</legend>
+        {([['builtin', '内置搜索 · 服务端'], ['tool', '工具搜索 · 应用端'], ['none', '无搜索']] as const).map(([mode, label]) =>
+          mode === 'tool' && !canConfigureTools ? null : (
+            <label key={mode} className="flex items-center gap-2 rounded px-2 py-1.5 text-xs hover:bg-slate-50">
+              <input type="radio" name={searchGroup} value={mode} checked={searchMode === mode}
+                className="accent-emerald-700" onChange={() => selectSearch(mode)} />
+              {label}
+            </label>
+          )
+        )}
+      </fieldset>, controls
+    )}
     <div className="prompt-input__footer min-h-0! min-w-0 max-w-full gap-2 border-0! py-1! pr-2! pl-0!">
       <span className="min-w-0 max-w-48 truncate text-[10px] leading-tight" role="status" title={applyingAssistant ? '正在应用助手' : savingFiles ? '正在保存参考文件' : stopping ? '正在停止' : blocked ? blockedReason ?? '当前暂不能发送' : submitting ? '正在提交' : running ? '运行中纠正 · Enter 发送 · Esc 停止' : 'Enter 发送 · Shift+Enter 换行 · ↑↓ 历史输入'}>{applyingAssistant ? '正在应用助手' : savingFiles ? '正在保存参考文件' : stopping ? '正在停止' : blocked ? blockedReason ?? '当前暂不能发送' : submitting ? '正在提交' : running ? '运行中纠正 · Enter 发送 · Esc 停止' : 'Enter 发送 · Shift+Enter 换行 · ↑↓ 历史输入'}</span>
       <div className="prompt-input__actions shrink-0">{running && onStop && <Button variant="danger" size="icon" type="button" aria-label={stopping ? '正在停止' : '停止'} disabled={stopping} onClick={onStop}><Square size={14} fill="currentColor" /></Button>}<Button variant="primary" size="iconCompact" type="submit" aria-label={running ? '发送纠正' : '发送'} disabled={(!composerText(value).trim()&&!references.length) || blocked || stopping || submitting || savingFiles || (!running && invalidTools)}>{submitting ? <LoaderCircle className="spin" size={15} /> : <ArrowUp size={15} />}</Button></div>

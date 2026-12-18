@@ -31,12 +31,12 @@ for(const scope of ['project','workspace'])test(`${scope} session list API reuse
     const projects=require('../src/infrastructure/database/project-repository.ts').createProjectRepository(f.db);
     const sessions=require('../src/infrastructure/database/session-repository.ts').createSessionRepository(f.db);
     const project=projects.create({name:'P',rootPath:ref.cwd,kind:'code',status:'active',description:null});
-    record=sessions.create({projectId:project.id,purpose:'preserved',agentId:null,agentSnapshot:null,mcpIds:[],mcpSnapshots:[]});
+    record=sessions.create({projectId:project.id,purpose:'preserved',agentId:null,assistantConfiguration:null,mcpIds:[],mcpSnapshots:[]});
     record=sessions.setNativeRefIfAbsent(record.id,ref);
     const service=require('../src/application/project-session-service.ts').createProjectSessionService({projects,sessions,operations:{list:()=>[]},preview:value=>runtime.preview(value)});
     list=()=>service.list(project.id);
   }else{
-    const workspace=f.repository.save(null,{name:'W',projects:[{rootPath:ref.cwd}],defaultProjectIndex:0},'w');
+    const workspace=f.repository.save(null,{name:'W',projects:[{rootPath:ref.cwd}]},'w');
     record=f.repository.createSession(workspace.id,undefined,'preserved','s');
     f.repository.bindNative(workspace.id,record.id,ref);
     const service=require('../src/application/workspace-service.ts').createWorkspaceService({repository:f.repository,directories:require('../src/infrastructure/workspaces/directories.server.ts').workspaceDirectories,runtime,preview:value=>runtime.preview(value)});

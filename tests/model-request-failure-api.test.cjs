@@ -15,7 +15,7 @@ async function fixture(){
  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'model-failure-api-'))),db=new Database(':memory:');
  db.exec('CREATE TABLE sessions(id TEXT PRIMARY KEY,value TEXT NOT NULL)');
  const manager=initializeSession('model-failure',root,root),ref={kind:'pi',sessionId:manager.getSessionId(),sessionFile:manager.getSessionFile(),cwd:root};
- db.prepare('INSERT INTO sessions VALUES (?,?)').run('s',JSON.stringify({id:'s',projectId:'p',purpose:'Keep session',agentId:null,agentSnapshot:null,mcpIds:[],state:'idle',nativeRef:ref}));
+ db.prepare('INSERT INTO sessions VALUES (?,?)').run('s',JSON.stringify({id:'s',projectId:'p',purpose:'Keep session',agentId:null,assistantConfiguration:null,mcpIds:[],state:'idle',nativeRef:ref}));
  const sessions={get(id){const row=db.prepare('SELECT value FROM sessions WHERE id=?').get(id);return row?JSON.parse(row.value):null;},updateRuntime(id,patch){const value={...this.get(id),...patch};db.prepare('UPDATE sessions SET value=? WHERE id=?').run(JSON.stringify(value),id);return value;}};
  const modelRuntime=await pi.ModelRuntime.create({credentials:{async read(){},async list(){return [];},async modify(){},async delete(){}},modelsPath:null,allowModelNetwork:false,refreshOnCreate:false});
  modelRuntime.registerProvider('controlled',{baseUrl:'http://localhost',apiKey:'fake',api:'openai-completions',models:['bad','good'].map(id=>({id,name:id,reasoning:false,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:128000,maxTokens:1000}))});

@@ -131,7 +131,7 @@ async function fixture(
       await Promise.all(
         [
           "core-schema.sql",
-          "role-schema.sql",
+          "assistant-schema.sql",
           "workspace-schema.sql",
           "image-schema.sql",
         ].map((name) =>

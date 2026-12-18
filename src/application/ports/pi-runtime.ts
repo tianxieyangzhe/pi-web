@@ -1,11 +1,12 @@
-import type { ActivityEvent, AgentEvent, JsonObject, Session } from "@/domain/models";
+import type { ActivityEvent, AgentEvent, AssistantConfiguration, JsonObject, Session } from "@/domain/models";
 
 export type PiSessionHandle = object;
 
 export type SessionRuntimeInput = {
   projectName?:string;
   assistantContext?:{key:string;prompt:string};
-  session: Session;
+  /** Per-request input; assistant content is never part of the business Session model. */
+  session: Session & {assistantConfiguration?:AssistantConfiguration|null};
   selectedModel?: { provider: string; modelId: string };
   workingDirectory: string;
   allowProjectWrite: boolean;
@@ -17,7 +18,7 @@ export type SessionRuntimeInput = {
 };
 
 export interface PiRuntimePort {
-  setAssistant?(handle:object,assistant:Session["agentSnapshot"],context?:SessionRuntimeInput["assistantContext"]):void;
+  setAssistant?(handle:object,assistant:AssistantConfiguration|null|undefined,context?:SessionRuntimeInput["assistantContext"]):void;
   getHandle(sessionId: string, input?: SessionRuntimeInput): PiSessionHandle | undefined;
   isBusy?(handle: PiSessionHandle): boolean;
   refreshModel?(handle: PiSessionHandle): Promise<void>;

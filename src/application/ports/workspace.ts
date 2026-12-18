@@ -8,7 +8,7 @@ export interface WorkspaceRepository {
   sessions(workspaceId: string): WorkspaceSession[];
   reorderCreatedAt?(ownerId:string,id:string,beforeId:string|null,eligibleIds:string[]):void;
   session(workspaceId: string, id: string): WorkspaceSession | null;
-  createSession(workspaceId: string, defaultProjectId: string | undefined, purpose: string, key: string): WorkspaceSession;
+  createSession(workspaceId: string, defaultProjectId: string | undefined, purpose: string, key: string, assistantId?:string): WorkspaceSession;
   bindNative(workspaceId: string, id: string, ref: JsonObject): JsonObject;
   end(workspaceId: string, id: string): WorkspaceSession;
   deleteSession(workspaceId: string, id: string): void;

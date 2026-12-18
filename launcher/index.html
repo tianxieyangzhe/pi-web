@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Pi Web</title>
+<style>
+body{margin:0;height:100vh;display:grid;place-items:center;font:15px system-ui;color:#24272c;background:#fafafa}main{max-width:34rem;padding:2rem;text-align:center;overflow-wrap:anywhere}h1{font-size:24px;font-weight:600;letter-spacing:-.5px}p{color:#596270}progress{accent-color:#397c68;width:12rem;height:6px}
+</style></head>
+<body><main><h1>Pi Web</h1><p role="status">正在启动本地服务…</p><progress></progress></main>
+<script>window.showFailure = message => {document.querySelector('progress').hidden=true;document.querySelector('h1').textContent='Pi Web 无法启动';document.querySelector('p').textContent=message}</script></body></html>

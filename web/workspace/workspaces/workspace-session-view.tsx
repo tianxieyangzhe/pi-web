@@ -1,5 +1,5 @@
 import {Button} from '../../components/button';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { WorkspaceRecord, WorkspaceSessionDTO } from '../../../src/domain/workspace';
 import { workspaceApi } from '../../api/workspace-client';
 import {SessionFileChanges} from '../files/session-file-changes';
@@ -63,10 +63,6 @@ export function WorkspaceSessionView({ renderFilePreview, scrollRevision, onOpen
     compact: async () => {const result=await workspaceApi.compact(workspace.id, initial.id);tree.setCompacting(result.compactionState==='running');return result;},
     cancel: () => workspaceApi.compact(workspace.id, initial.id, true),
   }), [workspace.id, initial.id, tree.leaseId, tree.setCompacting]);
-  const projects = useMemo(() => workspace.projects.map(project => ({
-    ...project, description: null, kind: 'code' as const, status: 'active' as const,
-  })), [workspace.projects]);
-  const listFiles = useCallback((projectId: string, path: string) => workspaceApi.files(workspace.id, projectId, path), [workspace.id]);
   const controller = {
     ...tree, sessionId: initial.id, stopping, compacting:tree.compacting,
     ready: tree.ready && (current.allowedActions.includes('send') || current.allowedActions.includes('steer')),
@@ -86,7 +82,7 @@ export function WorkspaceSessionView({ renderFilePreview, scrollRevision, onOpen
       </nav></div></div>
       <SessionConversationView assistantProjectId={current.defaultProjectId} assistantWorkspaceId={workspace.id} scrollRevision={scrollRevision} onOpenFileLink={onOpenFileLink} title={workspace.name} label="工作区会话"
         purpose={`${current.purpose} · 默认目录：${workspace.projects.find(p => p.id === current.defaultProjectId)?.rootPath ?? ''}`}
-        session={controller} referenceProjects={projects} listReferenceFiles={listFiles} />
+        session={controller} />
     </section>
     {renderFilePreview?.(controller)}
     {changesOpen&&<AuxiliaryDialog title="本轮变更" onClose={()=>onChangesChange(false)}><SessionFileChanges base={base} running={tree.running} revision={tree.eventRevision}/></AuxiliaryDialog>}

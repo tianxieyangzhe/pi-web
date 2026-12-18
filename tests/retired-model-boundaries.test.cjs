@@ -1,20 +1,6 @@
 require('./register.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict'),Database=require('better-sqlite3');
 const {targetSchema}=require('../src/infrastructure/database/schema.server.ts');
-const {readSessionSnapshot,isRoleSnapshot}=require('../src/domain/agent-definition.ts');
-const {hydrateAgentSnapshot}=require('../src/infrastructure/database/agent-snapshot.server.ts');
-
-test('historical bindings expose only an inert identity and never evaluate retired execution configuration',()=>{
- const original={id:'old-agent',name:'Historical',revision:3};
- for(const key of ['policy','extension','definition'])Object.defineProperty(original,key,{get(){throw Error('retired configuration must not be accessed');}});
- const expected={agentId:'old-agent',name:'Historical',revision:3,legacy:true};
- assert.deepEqual(readSessionSnapshot(original),expected);
- assert.deepEqual(hydrateAgentSnapshot(original),expected);
- assert.equal(isRoleSnapshot(expected),false);
- assert.deepEqual(readSessionSnapshot({agentId:'old-agent',name:'Historical',revision:3,definition:{old:'configuration'}}),expected);
- assert.throws(()=>readSessionSnapshot({id:'broken',revision:0}),e=>e.code==='ROLE_BINDING_INVALID');
-});
-
 test('MCP reference lookup and deletion use current sessions without any retired tables',()=>{
  const db=new Database(':memory:');db.exec(targetSchema);
  const source=require.resolve('../src/infrastructure/database/database.server.ts'),repository=require.resolve('../src/infrastructure/database/mcp-repository.server.ts');

@@ -5,9 +5,10 @@ import { readComposer, splitComposer, type InlineAttachment } from "./inline-com
 const atomicSelector='[data-attachment-id], [data-pasted-text]';
 export type InlineEditorHandle = {
   insert: (items: InlineAttachment[]) => void;
+  pasteText: (text: string) => void;
   focus: () => void;
   focusEnd: () => void;
-  canRecallHistory: (browsing: boolean) => boolean;
+  canRecallHistory: (browsing: boolean, direction: 'ArrowUp' | 'ArrowDown') => boolean;
 };
 export function InlineComposerEditor({ value, attachments, onChange, onPaste, onKeyDown, onCompositionStart, onCompositionEnd, placeholder, disabled, editorRef }: {
   value: string; attachments: InlineAttachment[]; onChange: (event: {target: {value: string}}) => void;
@@ -130,14 +131,23 @@ export function InlineComposerEditor({ value, attachments, onChange, onPaste, on
     selected.insertNode(fragment);ensureSlots();
     place(isChip(last)?last.nextSibling!:last);emit();
   }
-  useImperativeHandle(editorRef, () => ({insert(items) { insertNodes(items.map(chip)); }, focus() {
+  function pasteText(text: string) {
+    if (text) insertNodes([text.split(/\r\n|\r|\n/).length > 10 ? foldedText(text) : document.createTextNode(text)]);
+  }
+  useImperativeHandle(editorRef, () => ({pasteText, insert(items) { insertNodes(items.map(chip)); }, focus() {
     if (!root.current) return; const selected=range(); root.current.focus();
     const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(selected);save();
-  }, focusEnd() { focusEnd.current=true; }, canRecallHistory(browsing) {
+  }, focusEnd() { focusEnd.current=true; }, canRecallHistory(browsing, direction) {
     const selection=window.getSelection(), editor=root.current;
     if (!editor || !selection?.rangeCount || !selection.isCollapsed || !editor.contains(selection.anchorNode)) return false;
-    if (browsing) return true;
-    return !readComposer(editor);
+    if (!browsing) return !readComposer(editor);
+    const boundary = selection.getRangeAt(0).cloneRange();
+    boundary.selectNodeContents(editor);
+    if (direction === 'ArrowUp') boundary.setEnd(selection.anchorNode!, selection.anchorOffset);
+    else boundary.setStart(selection.anchorNode!, selection.anchorOffset);
+    const remaining = document.createElement('div');
+    remaining.append(boundary.cloneContents());
+    return readComposer(remaining).length === 0;
   }}));
   const attachmentKey=attachments.map(item=>`${item.id}:${item.label}`).join('\u0000');
   useLayoutEffect(() => {
@@ -170,8 +180,8 @@ export function InlineComposerEditor({ value, attachments, onChange, onPaste, on
     onCompositionStart={() => {composing.current=true;onCompositionStart();}} onCompositionEnd={() => {composing.current=false;emit();onCompositionEnd();}}
     onPaste={event => {
       onPaste(event); if (event.defaultPrevented) return;
-      event.preventDefault();const text=event.clipboardData.getData('text/plain');
-      insertNodes([text.split(/\r\n|\r|\n/).length>10?foldedText(text):document.createTextNode(text)]);
+      event.preventDefault();
+      pasteText(event.clipboardData.getData('text/plain'));
     }}
     onCopy={event => {
       const selected=window.getSelection(); if (!selected?.rangeCount) return;

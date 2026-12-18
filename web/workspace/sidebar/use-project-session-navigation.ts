@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { Session } from "../../domain/models";
 
-export function useProjectSessionNavigation(restoredProjectId?: string) {
+export function useProjectSessionNavigation(restoredProjectId?: string, visible = true) {
   const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     if (restoredProjectId) setExpandedProjectIds(current => new Set(current).add(restoredProjectId));
@@ -70,7 +70,7 @@ export function useProjectSessionNavigation(restoredProjectId?: string) {
     });
   }, []);
 
-  const expandedKey=JSON.stringify([...expandedProjectIds].sort());
+  const expandedKey=visible ? JSON.stringify([...expandedProjectIds].sort()) : '[]';
   useEffect(()=>{
     const releases=(JSON.parse(expandedKey) as string[]).map(id=>subscribeApplicationResource<Session[]>(`/api/projects/${id}/sessions`,sessions=>updateProjectSessions(id,sessions),message=>{setLoadingProjectIds(current=>{const next=new Set(current);next.delete(id);return next;});setErrorsByProject(current=>({...current,[id]:message}));}));
     return ()=>{for(const release of releases)release();};

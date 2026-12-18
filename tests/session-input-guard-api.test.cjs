@@ -19,18 +19,20 @@ async function setup(t,mode,prepareTools){
  f.runtime.send=async()=>{sendCount++;await new Promise((resolve,reject)=>{release={resolve,reject};});};
  const fail=async()=>{release.reject(Object.assign(new DomainError('MODEL_REQUEST_FAILED','controlled failure',503,true),{requestSettled:true}));await tick();await tick();};
  if(mode==='workspace'){
-  const w=await f.service.save(null,{name:'W',projects:[{rootPath:f.a}],defaultProjectIndex:0},'w');
+  const w=await f.service.save(null,{name:'W',projects:[{rootPath:f.a}]},'w');
   const s=f.service.createSession(w.id,{},'s'),opened=await f.service.open(w.id,s.id);
   t.after(async()=>{release?.resolve();await tick();await f.service.deleteSession(w.id,s.id);f.close();});
   return {accept:(body,key)=>Promise.resolve().then(()=>f.service.accept(w.id,s.id,body,key,opened.leaseId)),model:()=>f.service.switchModel(w.id,s.id,model,'model',opened.leaseId),clear:()=>f.service.clearContext(w.id,s.id,'clear',opened.leaseId),fail,sends:()=>sendCount};
  }
  const projects=createProjectRepository(f.db),sessions=createSessionRepository(f.db);
  const p=projects.create({name:'P',description:null,kind:'code',rootPath:f.a,status:'active'});
- const s=sessions.create({projectId:p.id,purpose:'test',agentId:null,agentSnapshot:null,mcpIds:[],mcpSnapshots:[]});
+ const s=sessions.create({projectId:p.id,purpose:'test',agentId:null,assistantConfiguration:null,mcpIds:[],mcpSnapshots:[]});
  f.runtime.getHandle=()=>({});f.runtime.refreshModel=async()=>{};f.runtime.close=async()=>{};
- const execution=createSessionExecutionService({sessions,projects,runtime:f.runtime,catalog:{}});
+ const agents=require('../src/infrastructure/database/agent-repository.ts').createAgentRepository(f.db);
+ const catalog={getAgent:id=>agents.get(id),getMcp:()=>null};
+ const execution=createSessionExecutionService({sessions,projects,runtime:f.runtime,catalog});
  const opened=await execution.open(s.id,'open');
- const tools=createSessionToolsService({sessions,projects,runtime:f.runtime,execution,catalog:{},assertWritable(){},present:x=>x,prepareTools});
+ const tools=createSessionToolsService({sessions,projects,runtime:f.runtime,execution,catalog,assertWritable(){},present:x=>x,prepareTools});
  const context=createNativeContextService({sessions,projects,runtime:f.runtime,assertWritable(){},assertLease:execution.assertLease});
  t.after(async()=>{release?.resolve();await tick();await execution.deleteSession(p.id,s.id);f.close();});
  return {accept:(body,key)=>Promise.resolve().then(()=>tools.accept(p.id,s.id,body,key,opened.leaseId)),model:()=>tools.switchModel(p.id,s.id,model,'model',opened.leaseId),clear:()=>context.clear(p.id,s.id,'clear',opened.leaseId),fail,sends:()=>sendCount};

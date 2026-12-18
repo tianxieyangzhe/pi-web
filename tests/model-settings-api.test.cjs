@@ -73,14 +73,14 @@ test('settings API selects one directory, saves there, and Pi reloads the same f
   const f = await fixture(t);
   assert.equal((await f.get()).source, 'native');
   f.write(f.global, 'models.json', { providers: { test: provider } });
-  f.write(f.global, 'settings.json', { defaultProvider: 'test', defaultModel: 'first', has_guest: true, unrelated: { mode: 1 } });
+  f.write(f.global, 'settings.json', { defaultProvider: 'test', defaultModel: 'first', hasGuest: true, unrelated: { mode: 1 } });
   let view = await f.get();
   assert.equal(view.source, 'global');
   assert.equal(view.providers[0].hasApiKey, true);
   assert.doesNotMatch(JSON.stringify(view), /fixture-key|fixture-header/);
   view = await f.patch(defaults('first'), view.revision);
   assert.deepEqual(f.read(f.global, 'settings.json').unrelated, { mode: 1 });
-  assert.equal(f.read(f.global, 'settings.json').has_guest, true);
+  assert.equal(f.read(f.global, 'settings.json').hasGuest, true);
   assert.equal(fs.readdirSync(f.local).length, 0);
   f.write(f.local, 'models.json', { providers: { test: provider } });
   view = await f.get();
@@ -89,7 +89,7 @@ test('settings API selects one directory, saves there, and Pi reloads the same f
   const { loadUserSettings } = require('../src/infrastructure/auth/user-settings.server.ts');
   assert.equal(loadUserSettings(f.local, f.global).guestMode, false);
   view = await f.patch(defaults('first'), view.revision);
-  assert.equal(f.read(f.local, 'settings.json').has_guest, undefined);
+  assert.equal(f.read(f.local, 'settings.json').hasGuest, undefined);
   const config = await f.loadModelConfiguration(f.local, f.global);
   assert.deepEqual(config.defaults, { provider: 'test', modelId: 'first' });
   assert.equal(config.runtime.getModel('test', 'first').contextWindow, 64000);
