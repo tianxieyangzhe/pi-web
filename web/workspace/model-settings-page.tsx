@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { KnownApi } from '@earendil-works/pi-ai';
 import { ChevronDown } from 'lucide-react';
-import type { EditableModel, EditableProvider, ModelIdentity, ModelSettings } from '../../src/domain/model-settings';
+import { supportsTextVerbosity, type EditableModel, type EditableProvider, type ModelIdentity, type ModelSettings } from '../../src/domain/model-settings';
 import { Button } from '../components/button';
 import { ErrorToast } from './conversation/error-toast';
 import { SettingsPage, settingsInput, settingsLabel, settingsSelect, settingsSelectIcon, settingsTextarea } from './settings-page';
@@ -108,6 +108,8 @@ export function ModelSettingsPage({ onClose }: { onClose: () => void }) {
       if (apiKey.trim()) body.apiKey = apiKey;
     } else {
       body.provider = current.provider;
+      const verbosity = form.get('verbosity');
+      if (typeof verbosity === 'string' && verbosity !== (current.value?.verbosity ?? '')) body.verbosity = verbosity || null;
       for (const key of ['contextWindow', 'maxTokens'] as const) {
         const value = String(form.get(key));
         if (value || current.value?.[key] !== undefined) body[key] = value ? Number(value) : null;
@@ -126,6 +128,9 @@ export function ModelSettingsPage({ onClose }: { onClose: () => void }) {
   ) ?? [];
   const selectedDefault = view?.models.find(model => model.provider === view.defaults?.provider && model.modelId === view.defaults?.modelId);
 
+  const editorModelApi = editor?.kind === 'model'
+    ? editor.value?.api ?? view?.providers.find(provider => provider.id === editor.provider)?.api
+    : undefined;
   const editorTitle = editor ? `${editor.value ? '编辑' : '新增'}${editor.kind === 'provider' ? '供应商' : '模型'}` : '';
   const editorForm = editor && <form key={JSON.stringify([editor.kind, editor.kind === 'model' ? editor.provider : '', editor.value?.id])} onSubmit={event => saveEditor(event, editor)}>
       <h3 className="mb-3 text-sm font-medium">{editorTitle}</h3>
@@ -151,6 +156,14 @@ export function ModelSettingsPage({ onClose }: { onClose: () => void }) {
         </> : <>
           <label className={settingsLabel}>上下文容量<input className={`${settingsInput} mt-1`} type="number" min="1" name="contextWindow" defaultValue={editor.value?.contextWindow}/></label>
           <label className={settingsLabel}>最大输出 Token<input className={`${settingsInput} mt-1`} type="number" min="1" name="maxTokens" defaultValue={editor.value?.maxTokens ?? 128000}/></label>
+          {supportsTextVerbosity(editorModelApi) && <label className={settingsLabel}>输出详略
+            <select className={`${settingsSelect} mt-1 appearance-auto!`} name="verbosity" defaultValue={editor.value?.verbosity ?? ''}>
+              <option value="">未设置</option>
+              <option value="low">低</option>
+              <option value="medium">中</option>
+              <option value="high">高</option>
+            </select>
+          </label>}
           <label className={settingsLabel}>推理能力<select className={`${settingsSelect} mt-1 appearance-auto!`} name="reasoning" defaultValue={editor.value?.reasoning === undefined ? '' : String(editor.value.reasoning)}>
             <option value="">Pi 缺省</option><option value="true">支持</option><option value="false">不支持</option>
           </select></label>

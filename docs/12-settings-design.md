@@ -30,6 +30,7 @@ PCFG-001 项目和工作区会话的代理、HTTP 超时及重试采用 [01 的�
 
 - 图片识别能力的未设置、支持、不支持三种值可原样保存和读取。
 - 非法 `input` 被拒绝，模型参数由 Pi 解析。
+- SETTINGS-004 模型编辑表单为有效协议为 `openai-responses` 或 `azure-openai-responses` 的模型提供「输出详略」。未配置时选「未设置」，可选低、中、高。清空后检查 `models.json` 和下次请求均省略该显式配置，并保留同层的其他参数。浏览器待验。
 - SETTINGS-004 模型编辑表单的最大输出 Token 未显式配置时预填 128000；已有显式值优先。保存通过现有 model 操作提交 maxTokens，清空仍表示交给 Pi 解析。
 
 ### 默认值与已有会话
@@ -97,12 +98,13 @@ PCFG-001 项目和工作区会话的代理、HTTP 超时及重试采用 [01 的�
 - 配置身份为二文件内容和位置的进程内签名，供 If-Match 使用。
 
 - `PATCH /api/settings/models` 仅管理员，同源，必须提交 If-Match。
-- 正文为一种操作：defaults（provider、modelId、enabledModels；两个身份均为 null 表示清除）、provider（id、现有或新增供应商的 name、api、baseUrl、可选替换 apiKey）、model（provider、id、name、contextWindow、maxTokens、reasoning、input），delete-model（provider、id），或 delete-provider（id）。
+- 正文为一种操作：defaults（provider、modelId、enabledModels；两个身份均为 null 表示清除）、provider（id、现有或新增供应商的 name、api、baseUrl、可选替换 apiKey）、model（provider、id、name、contextWindow、maxTokens、reasoning、input、verbosity），delete-model（provider、id），或 delete-provider（id）。
 - 空字符串选填项、null Token 参数表示沿用 Pi 缺省。
 - input为可选的非空去重数组，只含text/image。
 - null移除显式input并使用Pi缺省，省略保留已有值。
 - GET显式模型投影可选input，未配置保持缺省。
 - 图片识别支持对应[text,image]，不支持对应[text]。
+- GET 在显式模型投影中返回 Pi 解析后的有效 `api`，支持时投影显式 `verbosity`。model 操作省略 `verbosity` 保留原值，`low`、`medium`、`high` 写入 `providers.<id>.models[].samplingParams.text.verbosity`，`null` 删除该键并移除因此变空的父对象。其他值或向不支持的协议设置等级返回 `INVALID_INPUT` 400。供应商协议变更如果会使已配置等级的模型失去支持，先清空该模型的等级再切换协议。继续沿用 If-Match、Pi 解析校验及一次原子文件写入，无 SQL 或模型请求。
 - 未提供的 API Key 保留。
 - 模型与供应商标识不可改名。
 - API 协议和接口地址在供应商表单维护。

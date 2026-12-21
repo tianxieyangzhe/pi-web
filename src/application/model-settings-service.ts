@@ -1,5 +1,5 @@
 import { DomainError } from '@/domain/errors';
-import type { EditableModel, ModelSettings } from '@/domain/model-settings';
+import { supportsTextVerbosity, type EditableModel, type ModelSettings } from '@/domain/model-settings';
 import { configurationSnapshot } from '@/infrastructure/pi/configuration-files.server';
 import { parseModelConfiguration } from '@/infrastructure/pi/model-config.server';
 import { configurationConflict, configurationRevision, stageConfiguration } from '@/infrastructure/pi/model-settings-files.server';
@@ -21,9 +21,30 @@ function publicUrl(value: unknown) {
     return value;
   } catch { return undefined; }
 }
-function displayModel(value: Record<string, unknown>): EditableModel {
+function explicitVerbosity(model: Record<string, unknown>) {
+  return record(record(model.samplingParams).text).verbosity;
+}
+function isVerbosity(value: unknown): value is NonNullable<EditableModel['verbosity']> {
+  return value === 'low' || value === 'medium' || value === 'high';
+}
+function patchVerbosity(model: Record<string, unknown>, value: unknown) {
+  if (value !== null && !isVerbosity(value)) invalid('输出详略必须为 low、medium、high 或 null');
+  const sampling = { ...record(model.samplingParams) };
+  const text = { ...record(sampling.text) };
+  if (value === null) {
+    if (!Object.hasOwn(text, 'verbosity')) return;
+    delete text.verbosity;
+  } else text.verbosity = value;
+  if (Object.keys(text).length) sampling.text = text;
+  else delete sampling.text;
+  if (Object.keys(sampling).length) model.samplingParams = sampling;
+  else delete model.samplingParams;
+}
+function displayModel(value: Record<string, unknown>, api?: string): EditableModel {
+  const verbosity = explicitVerbosity(value);
   return {
-    id: String(value.id), name: string(value.name),
+    id: String(value.id), name: string(value.name), api,
+    verbosity: supportsTextVerbosity(api) && isVerbosity(verbosity) ? verbosity : undefined,
     contextWindow: typeof value.contextWindow === 'number' ? value.contextWindow : undefined,
     maxTokens: typeof value.maxTokens === 'number' ? value.maxTokens : undefined,
     reasoning: typeof value.reasoning === 'boolean' ? value.reasoning : undefined,
@@ -75,9 +96,10 @@ function patchModels(config: Record<string, unknown>, body: Record<string, unkno
       if (index < 0) throw new DomainError('NOT_FOUND', '自定义模型不存在', 404, true);
       models.splice(index, 1);
     } else {
-      assertKeys(body, ['provider', 'id', 'name', 'contextWindow', 'maxTokens', 'reasoning', 'input']);
+      assertKeys(body, ['provider', 'id', 'name', 'contextWindow', 'maxTokens', 'reasoning', 'input', 'verbosity']);
       const model = { ...models[index], id: modelId } as Record<string, unknown>;
       textFields(model, body);
+      if (Object.hasOwn(body, 'verbosity')) patchVerbosity(model, body.verbosity);
       for (const key of ['contextWindow', 'maxTokens']) {
         if (!Object.hasOwn(body, key)) continue;
         const value = body[key];
@@ -128,7 +150,7 @@ function view(snapshot: Snapshot, parsed: Parsed): ModelSettings {
     enabledModels: (snapshot.settings.value.enabledModels ?? []) as string[],
     providers: Object.entries(record(snapshot.models.value.providers)).map(([id, value]) => {
       const provider = record(value);
-      return { id, name: string(provider.name), api: string(provider.api), baseUrl: publicUrl(provider.baseUrl), hasApiKey: typeof provider.apiKey === 'string', models: modelsOf(provider).map(displayModel) };
+      return { id, name: string(provider.name), api: string(provider.api), baseUrl: publicUrl(provider.baseUrl), hasApiKey: typeof provider.apiKey === 'string', models: modelsOf(provider).map(model => displayModel(model, parsed.runtime.getModel(id, String(model.id))?.api)) };
     }),
     models: parsed.models.map(model => ({
       provider: model.provider, modelId: model.id, name: model.name,
@@ -159,6 +181,20 @@ export function createModelSettingsService(root?: string, agentDir?: string) {
           ? { ...snapshot, settings: { ...snapshot.settings, value } }
           : { ...snapshot, models: { ...snapshot.models, path: staged.temporary, value, text: JSON.stringify(value) } };
         const parsed = await parseModelConfiguration(candidate, agentDir);
+        if (body.operation === 'model' && isVerbosity(body.verbosity) && !supportsTextVerbosity(parsed.runtime.getModel(String(body.provider), String(body.id))?.api)) {
+          invalid('输出详略仅适用于 OpenAI Responses 协议');
+        }
+        if (body.operation === 'provider' && Object.hasOwn(body, 'api')) {
+          const id = String(body.id);
+          const incompatible = modelsOf(record(record(value.providers)[id])).filter(model =>
+            isVerbosity(explicitVerbosity(model)) && !supportsTextVerbosity(parsed.runtime.getModel(id, String(model.id))?.api));
+          if (incompatible.length) {
+            const previous = await parseModelConfiguration(snapshot, agentDir);
+            if (incompatible.some(model => supportsTextVerbosity(previous.runtime.getModel(id, String(model.id))?.api))) {
+              invalid('请先清空受影响模型的输出详略，再切换供应商协议');
+            }
+          }
+        }
         if (parsed.defaults && !defaultEnabled(parsed) && (defaults || defaultEnabled(await parseModelConfiguration(snapshot, agentDir)))) {
           const message = body.operation === 'delete-provider'
             ? '该供应商包含当前默认模型，请先更换或清除默认模型再删除'

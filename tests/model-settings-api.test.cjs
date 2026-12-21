@@ -203,3 +203,36 @@ test('settings model API persists image input capability, preserves it on unrela
   assert.deepEqual(f.read(f.local, 'models.json').providers.test.models[0], provider.models[0]);
   assert.deepEqual(f.read(f.local, 'models.json').providers.test.headers, provider.headers);
 });
+
+test('settings model API persists optional output verbosity only for Responses protocols', async t => {
+  const f = await fixture(t);
+  const samplingParams = { temperature: 0.1, text: { format: { type: 'text' } } };
+  f.write(f.local, 'models.json', { providers: { test: { ...provider, api: 'openai-responses', models: [
+    { id: 'first', samplingParams }, { id: 'chat', api: 'openai-completions' }, { id: 'azure', api: 'azure-openai-responses' },
+  ] } } });
+  const stored = id => f.read(f.local, 'models.json').providers.test.models.find(model => model.id === id);
+  const patch = (id, verbosity) => ({ operation: 'model', provider: 'test', id, verbosity });
+  let view = await f.get();
+  assert.equal(view.providers[0].models[0].api, 'openai-responses');
+  assert.equal(Object.hasOwn(view.providers[0].models[0], 'verbosity'), false);
+  assert.deepEqual(stored('first').samplingParams, samplingParams);
+  await f.patch(patch('first', 'default'), view.revision, 400);
+  await f.patch(patch('chat', 'medium'), view.revision, 400);
+  assert.equal((await f.get()).revision, view.revision);
+  view = await f.patch(patch('first', 'medium'), view.revision);
+  assert.equal(view.providers[0].models[0].verbosity, 'medium');
+  const config = await f.loadModelConfiguration(f.local, f.global);
+  assert.deepEqual(config.runtime.getModel('test', 'first').samplingParams, { ...samplingParams, text: { ...samplingParams.text, verbosity: 'medium' } });
+  view = await f.patch({ operation: 'model', provider: 'test', id: 'first', name: 'Renamed' }, view.revision);
+  assert.equal(stored('first').samplingParams.text.verbosity, 'medium');
+  const changeProtocol = { operation: 'provider', id: 'test', api: 'openai-completions' };
+  await f.patch(changeProtocol, view.revision, 400);
+  assert.equal((await f.get()).revision, view.revision);
+  view = await f.patch(patch('first', null), view.revision);
+  assert.equal(Object.hasOwn(view.providers[0].models[0], 'verbosity'), false);
+  assert.deepEqual(stored('first').samplingParams, samplingParams);
+  view = await f.patch(changeProtocol, view.revision);
+  view = await f.patch(patch('azure', 'high'), view.revision);
+  view = await f.patch(patch('azure', null), view.revision);
+  assert.equal(Object.hasOwn(stored('azure'), 'samplingParams'), false);
+});
