@@ -86,6 +86,8 @@
 
 ## 3. 应用级 Pi 配置来源
 
+PCFG-001 项目和工作区 Pi 会话创建或恢复时按本节选定的 settings.json 初始化 HTTP 和重试配置。模型 HTTP 请求按 CLI 规则使用进程代理变量和 NO_PROXY，只有选中全局目录时才以其中的 httpProxy 补充未设置的代理。按 Pi 的 httpIdleTimeoutMs、retry 及 retry.provider 取值与默认值执行，使用 SDK 原生重试。缺省不指定代理地址，不写环境变量，不替换全局 fetch，不更改搜索或其他工作流的网络和重试策略。设置只在服务端使用，不随 DTO 返回。
+
 <details>
 <summary>展开详细规则</summary>
 
@@ -471,7 +473,7 @@
 
 **SDK-001**
 
-- Pi SDK依赖基线升级至@earendil-works/pi-coding-agent 1.9.1，同源pi-ai/pi-agent-core由锁文件解析并核对。
+- Pi SDK 依赖基线见 [20 SDK-001](20-platform.md#运行依赖与编译)，同源 pi-ai/pi-agent-core 由锁文件解析并核对。
 - 1.8的SessionManager.open自定义存储目录语义、OpenRouter图片API命名及1.9的提示词分区适配按实际调用核对。
 - 提示词专项验收见14 §6.1.1。
 - 沿用现有infrastructure/pi适配、Session归属、cwd/nativeRef/原生文件与恢复身份，不新增模型、表、HTTP API或页面能力。

@@ -8,13 +8,15 @@ import type { SessionContextFilesView } from "../../../src/application/ports/ses
 import type { SessionRunMetrics } from '../../../src/domain/session-run-metrics';
 
 export type SessionOperationRunner = <T>(work: () => Promise<T>) => Promise<T>;
-export type TemporaryNode = { key: string; entryId: string | null; afterEntryId?: string | null; beforeEntryId?: string; events: PiStreamEvent[] };
+export type TemporaryNode = { retryOutput?: boolean; key: string; entryId: string | null; afterEntryId?: string | null; beforeEntryId?: string; events: PiStreamEvent[] };
 const empty: SessionTree = { entries: [], activeLeafId: null };
 export function useSessionTree(base: string | null, read: () => Promise<SessionTree>, changed?: () => Promise<void>) {
   const [tree, setTree] = useState<SessionTree>(empty), [temporary, setTemporary] = useState<TemporaryNode[]>([]);
   const [ready, setReady] = useState(false), [running, setRunning] = useState(false), [error, setError] = useState("");
   const [connection,setConnection]=useState<'open'|'closed'>('closed'),[compacting,setCompacting]=useState(false),[eventRevision,setEventRevision]=useState(0),[closed,setClosed]=useState(false);
   const [assistantRevision,setAssistantRevision]=useState(0);
+  const [modelRevision, setModelRevision] = useState(0);
+  const [contextRevision, setContextRevision] = useState(0);
   const [modelSearch,setModelSearch]=useState<import("../../../src/domain/models").ModelSearchEvent[]>([]);
   const [steeringQueue,setSteeringQueue]=useState<string[]>([]);
   const [runMetrics,setRunMetrics]=useState<SessionRunMetrics|null>(null);
@@ -53,6 +55,8 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
     const links=new Map<string,string>();
     const receivedNodes=new Set<string>();
     let latestAssistant:string|undefined, searchKey:string|undefined, searchTarget:string|undefined;
+    // A retry can start another Pi agent run within the same user request.
+    let activeRetry: { key: string; runId: string; waiting: boolean } | undefined;
     const updateReady=()=>{if(disposed)return;setContextReady(treeReady&&filesReady);if(treeReady&&filesReady&&snapshotError){const previous=snapshotError;snapshotError='';setError(current=>current===previous?'':current);}};
     const applyTree=(snapshot:SessionTree)=>{
       if(disposed)return;
@@ -92,11 +96,43 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
         seen.set(event.runId, event.sequence);
       }
       if(event.type==='model_search')setModelSearch(items=>[...items,event.payload as import('../../../src/domain/models').ModelSearchEvent]);
+      if (event.type === 'run_started' || event.type === 'agent_settled' || event.type === 'complete' || event.type === 'error') activeRetry = undefined;
+      if (activeRetry && event.type === 'agent_start' && event.runId) activeRetry.runId = event.runId;
+      if (event.runId && (event.type === 'auto_retry_start' || event.type === 'auto_retry_end')) {
+        const start = event.type === 'auto_retry_start';
+        const key = activeRetry?.runId === event.runId ? activeRetry.key : `retry:${event.runId}:${event.sequence}`;
+        const failed = latestAssistant && (links.get(latestAssistant) ?? latestAssistant);
+        activeRetry = start ? { key, runId: event.runId, waiting: true } : undefined;
+        setTemporary(items => items.some(item => item.key === key)
+          ? items.map(item => item.key === key ? { ...item, retryOutput: false, events: [...item.events, event] } : item)
+          : [...items, { key, entryId: null, afterEntryId: start ? failed : undefined, events: [event] }]);
+        return;
+      }
+      if (activeRetry?.waiting && event.runId === activeRetry.runId && event.type === 'message_update') {
+        const update = (event.payload as { assistantMessageEvent?: { delta?: unknown; type?: string } })?.assistantMessageEvent;
+        if ((typeof update?.delta === 'string' && update.delta.length > 0) || update?.type === 'toolcall_start') {
+          const key = activeRetry.key;
+          activeRetry.waiting = false;
+          setTemporary(items => items.map(item => item.key === key ? { ...item, retryOutput: true } : item));
+        }
+      }
       if(event.type==='run_started'){latestAssistant=undefined;searchKey=undefined;searchTarget=undefined;timelineAnchor=lastEntryId;setModelSearch([]);setTemporary(items=>items.filter(item=>!item.key.startsWith('search:')).map(item=>({...item,events:item.events.filter(event=>event.type!=='auto_retry_start'&&event.type!=='auto_retry_end')})).filter(item=>item.events.length>0));const start=event.payload as {requestId:string;startedAt:string};metricsRequest.current=start.requestId;setRunMetrics({...start,durationMs:0,input:null,output:null,cacheRead:null,cacheWrite:null,totalTokens:null,complete:false});return;}
       if(event.type==='run_metrics'||event.type==='run_progress'){const metrics=event.payload as SessionRunMetrics;if(metricsRequest.current===metrics.requestId)setRunMetrics(metrics);return;}
       if(event.type==='queue_update'){const payload=event.payload as {steering?:string[]};setSteeringQueue(payload.steering??[]);return;}
       if(event.type==='steering_cleared'){setSteeringQueue([]);setError('运行已结束，未消费的纠正已清除；如仍需要，请重新发送。');return;}
-      if(event.type==='thinking_level_changed'){setEventRevision(n=>n+1);return;}
+      if (event.type === 'model_changed' || event.type === 'thinking_level_changed') {
+        setModelRevision(n => n + 1);
+        setEventRevision(n => n + 1);
+        if (event.type === 'model_changed' && lease.current?.status === 'unavailable') {
+          lease.current = { ...lease.current, status: 'ready', outcome: null };
+          setReady(true);
+          setError('');
+        }
+        return;
+      }
+      if (event.type === 'session_state' || event.type === 'error' || event.type === 'entry_link') {
+        setContextRevision(n => n + 1);
+      }
       if(event.type==='context_changed'){setCompacting(false);setEventRevision(n=>n+1);setAssistantRevision(n=>n+1);return;}
       if(event.type==='compaction_start'){setCompacting(true);setEventRevision(n=>n+1);return;}
       if(event.type==='compaction_end'){setCompacting(false);setEventRevision(n=>n+1);return;}
@@ -147,6 +183,8 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
       onEvent: receive,
       onError: cause => { if (!disposed) setError(cause.message); },
       onDisconnect: () => {
+        activeRetry = undefined;
+        setTemporary(items => items.filter(item => !item.key.startsWith('retry:')));
         releaseSnapshots?.();
         releaseSnapshots = undefined;
         if (disposed) return;
@@ -210,5 +248,5 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
     setReady(true);setError("");setEventRevision(n => n + 1);
   }, [base]);
   const updateCompacting=useCallback((busy:boolean)=>{if(currentBase.current===base)setCompacting(busy);},[base]);
-  return { operationPending, runOperation, setCompacting:updateCompacting, assistantRevision, modelSearch, modelApplied, tree, temporary, steeringQueue, runMetrics, contextFiles:contextFiles.files, addContextFiles:(items:import('../../../src/domain/message-references').MessageReference[])=>changeContextFiles('POST',items),removeContextFile:(id:string)=>changeContextFiles('DELETE',id),ready:ready&&contextReady,connection,compacting,eventRevision,close:()=>setClosed(true), leaseId: lease.current?.leaseId ?? null, running, setRunning, pendingText, error, setError, send, refresh: useCallback(() => refreshRef.current(), []), retryOpen: () => {setClosed(false);setRetry(n => n + 1);} };
+  return { operationPending, runOperation, setCompacting:updateCompacting, assistantRevision, modelRevision, contextRevision: contextRevision + eventRevision, modelSearch, modelApplied, tree, temporary, steeringQueue, runMetrics, contextFiles:contextFiles.files, addContextFiles:(items:import('../../../src/domain/message-references').MessageReference[])=>changeContextFiles('POST',items),removeContextFile:(id:string)=>changeContextFiles('DELETE',id),ready:ready&&contextReady,connection,compacting,eventRevision,close:()=>setClosed(true), leaseId: lease.current?.leaseId ?? null, running, setRunning, pendingText, error, setError, send, refresh: useCallback(() => refreshRef.current(), []), retryOpen: () => {setClosed(false);setRetry(n => n + 1);} };
 }

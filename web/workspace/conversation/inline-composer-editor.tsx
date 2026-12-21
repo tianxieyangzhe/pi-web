@@ -98,9 +98,12 @@ export function InlineComposerEditor({ value, attachments, onChange, onPaste, on
     element.onmousedown = event => { if (!(event.target as HTMLElement).closest("button")) event.preventDefault(); };
     element.onclick = event => { if (!(event.target as HTMLElement).closest("button") && !latest.current.disabled) { ensureSlots();place(element.nextSibling!); } };
     element.className = "mx-0.5 inline-flex select-none max-w-full items-center gap-1 rounded bg-zinc-100 px-1.5 py-0.5 align-middle text-xs leading-5 text-zinc-600";
-    if (item.file?.type.startsWith("image/")) {
-      let url = urls.current.get(item.id);
-      if (!url) { url = URL.createObjectURL(item.file); urls.current.set(item.id, url); }
+    let url = item.imageSrc ?? urls.current.get(item.id);
+    if (!url && item.file?.type.startsWith("image/")) {
+      url = URL.createObjectURL(item.file);
+      urls.current.set(item.id, url);
+    }
+    if (url) {
       const image = document.createElement("img"); image.src = url; image.alt = item.label; image.className = "h-10 w-10 rounded object-contain"; element.append(image);
     }
     const label = document.createElement("span"); label.textContent = item.label; label.className = "min-w-0 break-all"; element.append(label);

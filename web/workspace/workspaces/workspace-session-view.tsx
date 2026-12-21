@@ -103,8 +103,8 @@ export function WorkspaceSessionView({ renderFilePreview, scrollRevision, onOpen
     </div></FileInspectionScope></AuxiliaryDialog>}
     {panel&&<AuxiliaryDialog title="会话检查" onClose={()=>setPanel(false)}><SessionInspection contextBase={base} tree={tree.tree} selected={selected} onSelect={setSelected} onLocate={id=>{setPanel(false);requestAnimationFrame(()=>locateSessionEntry(id));}} settings={<>
       <section><h3 className="mb-2 font-semibold">Session</h3><p>{current.purpose.trim()||'新会话'}</p><p className="mt-1 break-all text-xs text-slate-500">{initial.id} · {tree.connection==='open'?'打开':'关闭'}</p></section>
-      <SessionModelSettings blocked={tree.operationPending||tree.running||tree.compacting||stopping||tree.connection!=='open'} runOperation={tree.runOperation} modelApi={modelApi} leaseId={tree.leaseId} onApplied={async()=>{await tree.modelApplied();await onChanged();}}/>
-      <NativeContextSection blocked={tree.operationPending||tree.running||tree.compacting||stopping||!tree.ready} runOperation={tree.runOperation} eventRevision={tree.eventRevision} projectId={`workspace:${workspace.id}`} sessionId={initial.id} running={tree.running} onBusy={tree.setCompacting} onRestore={async()=>{if(await perform('restore'))tree.retryOpen();}} contextApi={contextApi}/>
+      <SessionModelSettings revision={tree.modelRevision} blocked={tree.operationPending||tree.running||tree.compacting||stopping||tree.connection!=='open'} runOperation={tree.runOperation} modelApi={modelApi} leaseId={tree.leaseId} onApplied={async()=>{await tree.modelApplied();await onChanged();}}/>
+      <NativeContextSection blocked={tree.operationPending||tree.running||tree.compacting||stopping||!tree.ready} runOperation={tree.runOperation} eventRevision={tree.contextRevision} projectId={`workspace:${workspace.id}`} sessionId={initial.id} running={tree.running} onBusy={tree.setCompacting} onRestore={async()=>{if(await perform('restore'))tree.retryOpen();}} contextApi={contextApi}/>
     </>}/></AuxiliaryDialog>}
   </div>;
 }

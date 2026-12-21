@@ -198,7 +198,10 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
       if(!rt.models||!rt.switchModel)throw new DomainError('RUNTIME_ERROR','模型切换能力不可用',503,true);
       let finish!:()=>void;const done=new Promise<void>(resolve=>{finish=resolve;});running.set(id,{kind:'model',done});
       const work=Promise.resolve().then(async()=>{await rt.switchModel!(input(scope(workspaceId,id)),{provider:body.provider as string,modelId:body.modelId as string,...(body.thinkingLevel!==undefined?{thinkingLevel:body.thinkingLevel as SessionThinkingLevel}:{})});states.set(id,'idle');}).finally(()=>{running.delete(id);finish();presence.settled(id);});
-      requests.set(token,{hash,promise:work});await work;return this.models(workspaceId,id,lease);
+      requests.set(token,{hash,promise:work});
+      await work;
+      events.agent(id,{type:'model_changed'});
+      return this.models(workspaceId,id,lease);
     },
     assertLease:(id:string,lease:string)=>{assertSessionAvailable(id);presence.assertLease(id,lease);},
     close:(id:string,lease:string)=>presence.release(id,lease),

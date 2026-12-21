@@ -42,11 +42,25 @@ export function snapshotTree(manager: Pick<SessionManager, "getEntries" | "getTr
   } catch (error) { if (error instanceof DomainError) throw error; throw failure(); }
 }
 
-export function readNativeFile(file: string, cwd: string, expectedId?: string) {
-  let text: string;
+function readStableBytes(file: string) {
   let bytes: Buffer;
   let fd:number|undefined;
   try {fd=openSync(file,'r');const before=fstatSync(fd);if(!before.isFile())throw missing();bytes=readFileSync(fd);const after=fstatSync(fd),current=statSync(file);if(bytes.length!==before.size||after.size!==before.size||after.mtimeMs!==before.mtimeMs||after.ctimeMs!==before.ctimeMs||current.dev!==before.dev||current.ino!==before.ino||current.size!==after.size||current.mtimeMs!==after.mtimeMs)throw failure();} catch(error) {if(error instanceof DomainError)throw error;throw missing();}finally{if(fd!==undefined)closeSync(fd);}
+  return bytes;
+}
+
+export function readNativeFile(file: string, cwd: string, expectedId?: string) {
+  return parseNativeFile(readStableBytes(file), cwd, expectedId);
+}
+
+export function rereadNativeFile(file: string, cwd: string, expectedId: string, previous: ReturnType<typeof readNativeFile>) {
+  const bytes = readStableBytes(file);
+  if (previous.header.cwd === cwd && previous.header.id === expectedId && bytes.equals(previous.bytes)) return previous;
+  return parseNativeFile(bytes, cwd, expectedId);
+}
+
+function parseNativeFile(bytes: Buffer, cwd: string, expectedId?: string) {
+  let text: string;
   try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { throw failure(); }
   if (!text) throw missing();
   try {
@@ -57,11 +71,10 @@ export function readNativeFile(file: string, cwd: string, expectedId?: string) {
     const header = entries[0];
     if (!header || header.type !== "session" || typeof header.id !== "string" || !header.id || header.cwd !== cwd || (expectedId !== undefined && header.id !== expectedId)) throw missing();
     if (header.version !== CURRENT_SESSION_VERSION || entries.slice(1).some(e => !e || typeof e !== "object" || e.type === "session")) throw failure();
-    snapshotTree(SessionManager.inMemory(cwd, undefined, entries));
-    return { entries, header, endsWithNewline: text.endsWith("\n") };
+    const tree = snapshotTree(SessionManager.inMemory(cwd, undefined, entries));
+    return { entries, header, tree, bytes, endsWithNewline: text.endsWith("\n") };
   } catch (error) { if (error instanceof DomainError) throw error; throw failure(); }
 }
 export function readTreeFile(file: string, cwd: string, expectedId: string) {
-  const { entries } = readNativeFile(file, cwd, expectedId);
-  return snapshotTree(SessionManager.inMemory(cwd, undefined, entries));
+  return readNativeFile(file, cwd, expectedId).tree;
 }

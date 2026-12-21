@@ -1,3 +1,8 @@
-import { projectSessionAction, type ProjectSessionContext } from '@/shared/protocol/project-session-api.server';
-export const GET=(request:Request,context:ProjectSessionContext)=>projectSessionAction(request,context,'assistant');
-export const PUT=(request:Request,context:ProjectSessionContext)=>projectSessionAction(request,context,'assistant');
+import type { ProjectSessionContext } from '@/shared/protocol/project-session-api.server';
+
+async function handleAssistant(request: Request, context: ProjectSessionContext) {
+  const { projectSessionAction } = await import('@/shared/protocol/project-session-api.server');
+  return projectSessionAction(request, context, 'assistant');
+}
+
+export { handleAssistant as GET, handleAssistant as PUT };

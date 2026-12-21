@@ -78,7 +78,7 @@
 <details>
 <summary>展开详细规则</summary>
 
-- SDK-001 当前依赖声明为 `@earendil-works/pi-coding-agent` 的 `^1.9.1`，[锁文件](../package-lock.json)固定为 1.9.1。
+- SDK-001 当前依赖声明为 `@earendil-works/pi-coding-agent` 的 `^1.10.0`，[锁文件](../package-lock.json)固定为 1.10.0，Pi AI 和 Agent Core 同版本。
 - 旧版本号只用于迁移和适配记录。
 - 空库与已有库分别核对 [模型总览](02-data-model.md)。
 - 独立发布和平台验收由 [15](15-packaging.md) 维护。

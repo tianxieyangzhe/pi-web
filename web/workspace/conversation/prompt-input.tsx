@@ -8,16 +8,26 @@ import { useContext, useEffect, useId, useImperativeHandle, useRef, useState, ty
 import type { MessageReference } from '../../../src/domain/message-references';
 import type { SessionContextFile } from '../../../src/application/ports/session-context-files';
 import { ReferencePicker, AssistantPicker, readReference } from './reference-picker';
-import { attachmentOnlyMessage, clipboardFiles, validateAttachments } from './clipboard';
+import { attachmentOnlyMessage, clipboardFiles } from './clipboard';
 import { InlineComposerEditor, type InlineEditorHandle } from './inline-composer-editor';
 import { attachmentIds, attachmentToken, composerText, type InlineAttachment } from './inline-composer-document';
 import { ErrorToast } from './error-toast';
 import { ToolPicker } from './tool-picker';
 import type { ToolCatalog, ToolOptions } from '../../../src/domain/tool-options';
 
-const fileIds = new WeakMap<File,string>();
-function fileId(file:File) { let id=fileIds.get(file);if(!id){id=randomUUID();fileIds.set(file,id);}return id; }
-function fileAttachment(file:File):InlineAttachment {return {id:fileId(file),file,label:/^已粘贴 \d+ 行\.txt$/.test(file.name)?file.name.slice(0,-4):file.name};}
+import type { SessionTree } from '../../domain/models';
+import { recallInput, resolveComposerFiles, validateComposerFiles, type ComposerFile } from './composer-history';
+
+const fileIds = new WeakMap<ComposerFile,string>();
+function fileId(file:ComposerFile) { let id=fileIds.get(file);if(!id){id=randomUUID();fileIds.set(file,id);}return id; }
+function fileAttachment(file: ComposerFile): InlineAttachment {
+  return {
+    id: fileId(file),
+    file: file instanceof File ? file : undefined,
+    imageSrc: 'data' in file ? `data:${file.mimeType};base64,${file.data}` : undefined,
+    label: /^已粘贴 \d+ 行\.txt$/.test(file.name) ? file.name.slice(0,-4) : file.name,
+  };
+}
 const drafts = new Map<string, string>();
 const draftVersions = new Map<string, number>();
 export function shouldSubmitOnEnter(event: Pick<KeyboardEvent<HTMLElement>, 'key' | 'shiftKey' | 'nativeEvent'>, compositionActive: boolean) {
@@ -28,11 +38,12 @@ export type ConversationInputHandle = {
   onDrop(event: DragEvent<HTMLElement>): void;
   onPaste(event: ClipboardEvent<HTMLElement>): void;
 };
-export function PromptInput({ conversationInput, runOperation, placeholder, running, stopping = false, blocked = false, draftKey, blockedReason, inputHistory = [], onSubmit, onStop, assistantProjectId, assistantWorkspaceId, assistantName, onSelectAssistant, contextFiles, onRemoveContextFile }: {
+export function PromptInput({ conversationInput, runOperation, placeholder, running, stopping = false, blocked = false, draftKey, blockedReason, tree, sessionBase, onSubmit, onStop, assistantProjectId, assistantWorkspaceId, assistantName, onSelectAssistant, contextFiles, onRemoveContextFile }: {
   conversationInput: Ref<ConversationInputHandle>;
   runOperation?: import('./use-session-tree').SessionOperationRunner;
   placeholder: string; running: boolean; stopping?: boolean; blocked?: boolean; draftKey?: string; blockedReason?: string;
-  inputHistory?: readonly string[];
+  tree: SessionTree;
+  sessionBase: string | null;
   onSubmit: (value: string, references: MessageReference[], webSearch?: boolean, toolSearch?: boolean, tools?: ToolOptions) => void | Promise<void>;
   onStop?: () => void;
   assistantProjectId?:string; assistantWorkspaceId?:string; assistantName?:string;
@@ -77,11 +88,11 @@ export function PromptInput({ conversationInput, runOperation, placeholder, runn
     }
   }
   const [submitting, setSubmitting] = useState(false), [savingFiles, setSavingFiles] = useState(false), [applyingAssistant,setApplyingAssistant]=useState(false), [referenceError, setReferenceError] = useState('');
-  const [references,setReferences]=useState<File[]>([]);
+  const [references,setReferences]=useState<ComposerFile[]>([]);
   useEffect(()=>{setReferences([]);setReferenceError('');},[draftKey]);
   const submitLock = useRef(false), fileLock = useRef(false), compositionActive = useRef(false);
   const editor = useRef<InlineEditorHandle>(null), currentValue = useRef(value), currentKey = useRef(draftKey), localVersion = useRef(0);
-  const history = useRef<{ items: readonly string[]; index: number; draft: {value:string;references:File[]} } | null>(null);
+  const history = useRef<{ id: string; draft: { value: string; references: ComposerFile[] } } | null>(null);
   currentKey.current = draftKey; currentValue.current = value;
   useEffect(() => {
     setSearchMode('builtin'); setToolSelection(null); history.current = null; compositionActive.current = false;
@@ -107,7 +118,7 @@ export function PromptInput({ conversationInput, runOperation, placeholder, runn
     try { await onSelectAssistant(id,signal); }
     finally { fileLock.current=false;setSavingFiles(false);setApplyingAssistant(false); }
   }
-  function selectFiles(next:File[]) {
+  function selectFiles(next:ComposerFile[]) {
     history.current=null;
     const added=next.filter(file=>!references.includes(file)).map(fileAttachment);
     if(editor.current)editor.current.insert(added);
@@ -117,7 +128,7 @@ export function PromptInput({ conversationInput, runOperation, placeholder, runn
   }
   function addFiles(files:File[]) {
     const next=[...references,...files];
-    validateAttachments(next,contextFiles.length);
+    validateComposerFiles(next, contextFiles.length);
     selectFiles(next);setReferenceError('');
   }
   async function submit(event?: FormEvent) {
@@ -130,7 +141,10 @@ export function PromptInput({ conversationInput, runOperation, placeholder, runn
     const submittedVersion = submittedKey ? draftVersions.get(submittedKey) : localVersion.current;
     try {
       await (runOperation ?? (async work=>work()))(async()=>{
-      const uploads=await Promise.all(references.map(readReference));
+      const files = await resolveComposerFiles(references, sessionBase, contextFiles.length);
+      const uploads = await Promise.all(files.map(file => 'data' in file
+        ? { name: file.name, data: file.data }
+        : readReference(file)));
       const options = canConfigureTools && !running && catalog ? {
         enabledTools: selectedItems.filter(item => item.kind === 'tool').map(item => item.id),
         decisionEnabled: selectedItems.some(item => item.kind === 'path_decision'),
@@ -203,16 +217,27 @@ export function PromptInput({ conversationInput, runOperation, placeholder, runn
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
       !compositionActive.current && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && !running && !submitting && !blocked && !submitLock.current && editor.current?.canRecallHistory(history.current !== null, event.key)) {
-      let navigation = history.current;
-      if (!navigation && event.key === 'ArrowUp' && inputHistory.length) { navigation = { items: [...inputHistory], index: inputHistory.length, draft: {value:currentValue.current,references} }; history.current = navigation; }
-      if (navigation) {
-        event.preventDefault(); navigation.index = Math.max(0, Math.min(navigation.items.length, navigation.index + (event.key === 'ArrowUp' ? -1 : 1)));
-        const draft=navigation.index===navigation.items.length?navigation.draft:null;
-        editor.current.focusEnd(); change(draft?draft.value:navigation.items[navigation.index]);
-        setReferences(draft?draft.references:[]);
-        if (navigation.index === navigation.items.length) history.current = null;
+      const navigation = history.current;
+      const direction = event.key === 'ArrowUp' ? -1 : 1;
+      if (!navigation && direction === 1) return;
+      let recalled;
+      try { recalled = recallInput(tree, navigation?.id ?? null, direction); }
+      catch { event.preventDefault(); setReferenceError('无法还原历史附件，已保留当前输入'); return; }
+      if (!recalled && direction === -1) {
+        if (navigation) event.preventDefault();
         return;
       }
+      event.preventDefault();
+      const draft = navigation?.draft ?? { value: currentValue.current, references };
+      const next = recalled ? recalled.files.map(file => attachmentToken(fileId(file))).join('') + recalled.text : draft.value;
+      history.current = recalled ? { id: recalled.id, draft } : null;
+      // Browsing is transient. Only edits should replace the session draft.
+      editor.current.focusEnd();
+      currentValue.current = next;
+      setValue(next);
+      setReferences(recalled?.files ?? draft.references);
+      setReferenceError('');
+      return;
     }
     if (shouldSubmitOnEnter(event, compositionActive.current)) { event.preventDefault(); void submit(); }
   }
@@ -220,7 +245,7 @@ export function PromptInput({ conversationInput, runOperation, placeholder, runn
     <InlineComposerEditor key={draftKey} editorRef={editor} attachments={references.map(fileAttachment)} value={value} onChange={event => { history.current = null; change(event.target.value);const ids=new Set(attachmentIds(event.target.value));setReferences(items=>items.every(file=>ids.has(fileId(file)))?items:items.filter(file=>ids.has(fileId(file)))); }} onCompositionStart={() => { compositionActive.current = true; }} onCompositionEnd={() => { compositionActive.current = false; }} onKeyDown={onKeyDown} onPaste={pasteFiles} placeholder={running ? '输入补充或纠正指令…' : placeholder} disabled={false} />
     <div className="prompt-input__references min-w-0 flex-1 gap-x-3! gap-y-0.5! py-1! [&_.reference-picker__trigger]:py-0.5!">
       {identity?.user?.name === 'admin' && <AssistantPicker key={`assistant:${draftKey}`} assistantName={assistantName} projectId={assistantProjectId} workspaceId={assistantWorkspaceId} disabled={filesDisabled||!onSelectAssistant} onSelectAssistant={selectAssistant} />}
-      <ReferencePicker selected={references} onChange={selectFiles} projectCount={contextFiles.length} disabled={filesDisabled} />
+      <ReferencePicker onAdd={addFiles} disabled={filesDisabled} />
     </div>
     {controls?.dataset.control === 'tools' && canConfigureTools && createPortal(
       <ToolPicker items={catalog?.items ?? null} selected={selectedTools} disabled={filesDisabled} error={catalogError} onToggle={toggleTool} />,

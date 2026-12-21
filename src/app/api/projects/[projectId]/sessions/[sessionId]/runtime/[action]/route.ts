@@ -1,5 +1,4 @@
 import { withUserRequest } from "@/application/user-actor";
-import { services } from "@/bootstrap/composition-root.server";
 import { DomainError } from "@/domain/errors";
 import { exactFields } from "@/application/project-session-service";
 import { dataResponse, errorResponse, jsonBody } from "@/shared/protocol/api";
@@ -9,6 +8,7 @@ type Context = { params: Promise<{ projectId: string; sessionId: string; action:
 export async function POST(request: Request, { params }: Context) {
   try { return await withUserRequest(request, async () => {
     const { projectId, sessionId, action } = await params;
+    const { services } = await import("@/bootstrap/composition-root.server");
     services.projectSessions.get(projectId, sessionId);
     if (!services.execution.events) throw new DomainError("SESSION_SUBSCRIPTION_RESTART_REQUIRED", "服务尚未加载会话订阅，请重新启动服务", 503, true);
     if (action === "open") {

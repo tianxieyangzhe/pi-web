@@ -25,7 +25,7 @@ function setup(t){
   switchModel:async()=>{calls.models++;},inspect:async()=>({canClear:true,canCompact:true}),
   clearContext:async()=>{calls.clears++;},compact:async()=>{},cancelCompaction(){},
  };
- const execution={hasLease:()=>true,assertLease(_id,lease){if(lease!=='lease')throw new DomainError('RUNTIME_NOT_OPEN','expired',409,true);},
+ const execution={events:{agent(){}},hasLease:()=>true,assertLease(_id,lease){if(lease!=='lease')throw new DomainError('RUNTIME_NOT_OPEN','expired',409,true);},
   open:async()=>{calls.opens++;return {leaseId:'lease',status:'ready',outcome:null};},
   accept(id,_text,_refs,callback){calls.sends++;settled=callback;return {accepted:true,sessionId:id};},
   interrupt:async()=>{calls.interrupts++;},restore:async id=>sessions.get(id),

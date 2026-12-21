@@ -2,17 +2,14 @@ import {Button} from '../../components/button';
 import { Bot, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
-import { validateAttachments } from "./clipboard";
 import { ErrorToast } from "./error-toast";
-export function ReferencePicker({ selected, onChange, disabled, projectCount = 0 }: { selected: File[]; onChange: (files: File[]) => void; disabled?: boolean; projectCount?: number }) {
+export function ReferencePicker({ onAdd, disabled }: { onAdd: (files: File[]) => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   function add(files: FileList | null) {
     if (!files?.length) return;
-    const next = [...selected, ...Array.from(files)];
-    try { validateAttachments(next, projectCount); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "文件不可用"); return; }
-    setError(""); onChange(next);
+    try { onAdd(Array.from(files)); setError(""); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "文件不可用"); }
   }
   return <div className="reference-picker">
     <input ref={input} type="file" multiple hidden disabled={disabled} onChange={event => { add(event.target.files); event.target.value = ""; }} />

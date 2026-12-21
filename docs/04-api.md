@@ -46,6 +46,7 @@
 
 | 方法与路径 | 输入与返回 |
 | --- | --- |
+| `OPTIONS S/runtime/open`、`OPTIONS S/events`、`OPTIONS S/assistant`、`OPTIONS /tools` | 开发环境项目导航使用 Next.js 自动提供的方法探测。取列表中一个项目会话的路径，无正文、无凭证、无幂等键，204 和 Allow，无业务数据。失败忽略。不执行打开、订阅或助手操作，不写会话、不获取租约、不调用 Pi。 |
 | `POST S/runtime/open` | 空正文，独立项目要求幂等键。返回租约及可用状态 |
 | `GET S/events?leaseId=…` | SSE，就绪、心跳、活动、队列和执行事件 |
 | `POST S/runtime/pong`、`POST S/runtime/close` | 分别传 `connectionId,challenge` 或 `leaseId`，成功 204 |
@@ -61,7 +62,7 @@
 
 | 方法与路径 | 输入与返回 |
 | --- | --- |
-| `GET S/models`、`PUT S/model` | 获取可用模型。切换传租约、幂等键及 `provider,modelId,thinkingLevel?` |
+| `GET S/models`、`PUT S/model` | 获取可用模型。切换传租约、幂等键及 `provider,modelId,thinkingLevel?`。首次成功经 `GET S/events` 推送一次 `model_changed`（payload 仅含同名 type），使共享树快照更新，并通知各页面用自身租约重读模型和上下文。无新增消息节点，失败和幂等重放不重复通知 |
 | `GET S/context`、`GET S/context/content` | 用量和操作许可，或当前上下文只读快照 |
 | `POST S/compact`、`POST S/compact/cancel` | 空正文，发起或取消压缩。独立项目传幂等键，发起时传租约 |
 | `POST S/context/clear` | 空正文，租约和幂等键。清空有效窗口后返回 `inspection` |

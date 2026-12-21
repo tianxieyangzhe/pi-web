@@ -3,20 +3,32 @@ import {Button} from '../../components/button';
 import {useEffect,useRef,useState} from 'react';
 import type {SessionModelView,SessionThinkingLevel} from '../../../src/domain/session-tools';
 const thinkingLabels:Record<SessionThinkingLevel,string>={off:'关闭',minimal:'最低',low:'低',medium:'中',high:'高',xhigh:'更高',max:'最高'};
-export function SessionModelSettings({modelApi,leaseId,onApplied,blocked,runOperation}:{blocked:boolean;runOperation:import('../conversation/use-session-tree').SessionOperationRunner;modelApi:{load:()=>Promise<SessionModelView>;apply:(provider:string,modelId:string,thinkingLevel?:SessionThinkingLevel)=>Promise<SessionModelView>};leaseId:string|null;onApplied:()=>Promise<void>}){
+export function SessionModelSettings({modelApi,leaseId,onApplied,blocked,runOperation,revision}:{revision:number;blocked:boolean;runOperation:import('../conversation/use-session-tree').SessionOperationRunner;modelApi:{load:()=>Promise<SessionModelView>;apply:(provider:string,modelId:string,thinkingLevel?:SessionThinkingLevel)=>Promise<SessionModelView>};leaseId:string|null;onApplied:()=>Promise<void>}){
  const [view,setView]=useState<SessionModelView|null>(null),[choice,setChoice]=useState(''),[thinking,setThinking]=useState<SessionThinkingLevel|''>(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const generation=useRef(0);
+ const loadedRevision=useRef(revision);
  useEffect(()=>{
   const version=++generation.current;setView(null);setChoice('');setThinking('');setError('');setBusy(false);
   void modelApi.load().then(value=>{if(version!==generation.current)return;setView(value);setChoice(value.current?.available?JSON.stringify([value.current.provider,value.current.modelId]):'');setThinking(value.thinkingLevel??'');}).catch(cause=>{if(version===generation.current)setError(cause instanceof Error?cause.message:'模型列表读取失败');});
   return()=>{generation.current++;};
  },[modelApi]);
  useEffect(()=>{
-  if(blocked||view?.unavailableReason!=='SESSION_BUSY')return;
-  let disposed=false;const version=generation.current;
-  void modelApi.load().then(value=>{if(!disposed&&version===generation.current)setView(value);}).catch(cause=>{if(!disposed&&version===generation.current)setError(cause instanceof Error?cause.message:'模型列表读取失败');});
+  const changed = loadedRevision.current !== revision;
+  if (busy || (!changed && (blocked || view?.unavailableReason !== 'SESSION_BUSY'))) return;
+  let disposed=false;
+  const version=++generation.current;
+  void modelApi.load().then(value=>{
+    if(disposed || version !== generation.current) return;
+    loadedRevision.current = revision;
+    setView(value);
+    setError('');
+    if(changed){
+      setChoice(value.current?.available ? JSON.stringify([value.current.provider,value.current.modelId]) : '');
+      setThinking(value.thinkingLevel ?? '');
+    }
+  }).catch(cause=>{if(!disposed&&version===generation.current)setError(cause instanceof Error?cause.message:'模型列表读取失败');});
   return()=>{disposed=true;};
- },[blocked,view?.unavailableReason,modelApi]);
+ },[revision,busy,blocked,view?.unavailableReason,modelApi]);
  async function apply(target:'model'|'thinking'){
   if(blocked||busy||!view?.canSwitch||!leaseId)return;
   if(target==='model'&&!choice||target==='thinking'&&(!thinking||!view.current?.available))return;

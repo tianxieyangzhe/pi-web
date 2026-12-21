@@ -18,7 +18,7 @@ import { userActivities } from '@/infrastructure/auth/user-activities.server';
 import { guestRuntimeCatalog } from '@/bootstrap/tool-configuration.server';
 import { parseToolOptions, toolOptionsForDigest, type PrepareToolRun, type ToolRun } from './tool-catalog-service';
 
-type Execution = { steer?:(id:string,content:string)=>Promise<void>; assertLease:(id:string,lease:string|null)=>void; hasLease:(id:string)=>boolean; open:(id:string,key:string,readOnly?:boolean)=>Promise<unknown>; interrupt:(id:string)=>Promise<void>; restore:(id:string)=>Promise<Session>; deleteSession?:(projectId:string,id:string)=>Promise<unknown>; accept:(id:string,content:string,references?:unknown,onSettled?:(error?:unknown)=>void,webSearch?:boolean,toolSearch?:boolean,tools?:ToolRun)=>{accepted:boolean;sessionId:string}; };
+type Execution = { events: Pick<import('./session-events').SessionEvents, 'agent'>; steer?:(id:string,content:string)=>Promise<void>; assertLease:(id:string,lease:string|null)=>void; hasLease:(id:string)=>boolean; open:(id:string,key:string,readOnly?:boolean)=>Promise<unknown>; interrupt:(id:string)=>Promise<void>; restore:(id:string)=>Promise<Session>; deleteSession?:(projectId:string,id:string)=>Promise<unknown>; accept:(id:string,content:string,references?:unknown,onSettled?:(error?:unknown)=>void,webSearch?:boolean,toolSearch?:boolean,tools?:ToolRun)=>{accepted:boolean;sessionId:string}; };
 export function createSessionToolsService(d: {
   sessions:SessionRepositoryPort; projects:ProjectRepositoryPort; runtime:PiRuntimePort & SessionToolsRuntimePort;
   execution:Execution; assertWritable:()=>void; prepareTools?: PrepareToolRun;
@@ -44,7 +44,11 @@ export function createSessionToolsService(d: {
     const prior=requests.get(token);
     if(prior){if(prior.digest!==digest)throw new DomainError('IDEMPOTENCY_CONFLICT','请求键已用于不同内容',409,true);return prior.promise as Promise<T>;}
     if(!control)acquireSession(id);
-    const promise=Promise.resolve().then(()=>work(input)).finally(()=>{if(!control)releaseSession(id);active.delete(token);});
+    const promise=Promise.resolve().then(()=>work(input)).finally(()=>{if(!control)releaseSession(id);active.delete(token);}).then(result=>{
+      // Notify once per mutation, after readers can see the unlocked session.
+      if(operation==='switch-model')d.execution.events.agent(id,{type:'model_changed'});
+      return result;
+    });
     requests.set(token,{digest,promise});active.set(token,promise);
     return promise;
   }

@@ -86,6 +86,7 @@ export type AgentEvent =
   | { type: 'run_started'; requestId: string; startedAt: string }
   | ({ type: 'run_metrics' | 'run_progress' } & import('./session-run-metrics').SessionRunMetrics)
   | {type:"context_changed"}
+  | {type:"model_changed"}
   | {type:"steering_cleared"}
   | { type: "pi_event"; piType: string; payload: unknown; temporaryId: string | null }
   | { type: "entry_link"; entryId: string; temporaryId: string }

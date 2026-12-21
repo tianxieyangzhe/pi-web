@@ -42,7 +42,12 @@ export async function parseModelConfiguration({ models, settings }: ReturnType<t
   const permittedModels = Array.isArray(patterns) && patterns.length
     ? (await resolveModelScopeWithDiagnostics(patterns, catalogRuntime)).scopedModels.map(item => item.model)
     : runtime.getModels();
-  return { runtime, defaults, models:permittedModels.filter(model=>!isImageProtocolApi(model.api)), imageModels:permittedModels.filter(model=>isImageProtocolApi(model.api)), configuration: { models: models.source, settings: settings.source } };
+  const sessionNetwork = {
+    httpProxy: settings.source === 'global' ? settings.value.httpProxy : undefined,
+    httpIdleTimeoutMs: settings.value.httpIdleTimeoutMs,
+    retry: settings.value.retry,
+  };
+  return { runtime, defaults, sessionNetwork, models:permittedModels.filter(model=>!isImageProtocolApi(model.api)), imageModels:permittedModels.filter(model=>isImageProtocolApi(model.api)), configuration: { models: models.source, settings: settings.source } };
 }
 export async function resolveConfiguredModel(configuration: Awaited<ReturnType<typeof loadModelConfiguration>>, selected?: { provider: string; modelId: string } | null) {
   const identity = selected ?? configuration.defaults;

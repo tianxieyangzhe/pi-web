@@ -7,16 +7,16 @@ import { ErrorToast } from './error-toast';
 import { PromptInput, type ConversationInputHandle } from './prompt-input';
 import { api } from '../../api/client';
 import { useIdentity } from '../../auth/login-gate';
-import { contentBlocks } from './session-tree-projection';
 import type { useSessionTree } from './use-session-tree';
-export type ConversationController = Pick<ReturnType<typeof useSessionTree>,'tree'|'temporary'|'modelSearch'|'steeringQueue'|'runMetrics'|'pendingText'|'running'|'ready'|'error'|'retryOpen'|'connection'|'contextFiles'|'addContextFiles'|'removeContextFile'|'leaseId'|'eventRevision'|'assistantRevision'|'operationPending'|'runOperation'> & {
+export type ConversationController = Pick<ReturnType<typeof useSessionTree>,'tree'|'temporary'|'modelSearch'|'steeringQueue'|'runMetrics'|'pendingText'|'running'|'ready'|'error'|'retryOpen'|'connection'|'contextFiles'|'addContextFiles'|'removeContextFile'|'leaseId'|'eventRevision'|'assistantRevision'|'modelRevision'|'operationPending'|'runOperation'> & {
   sessionId:string|null;stopping:boolean;compacting:boolean;
   send:(text:string,references?:MessageReference[],webSearch?:boolean,toolSearch?:boolean,tools?:import("../../../src/domain/tool-options").ToolOptions)=>Promise<void>;
   interrupt:()=>Promise<void>;end:()=>Promise<void>;
 };
 export function SessionConversationView({scrollRevision=0,allowedActions,onOpenFileLink,title,label='项目会话',purpose,session,blockedReason,header,assistantProjectId,assistantWorkspaceId}:{assistantProjectId?:string;assistantWorkspaceId?:string;scrollRevision?:number;allowedActions?:import('../../../src/domain/session-tools').SessionActions;onOpenFileLink?:(href:string)=>void;title:string;label?:string;purpose?:string;session:ConversationController;blockedReason?:string;header?:import('react').ReactNode}) {
   const canReferenceResources = useIdentity()?.user?.name === 'admin';
-  const assistantBase=canReferenceResources&&session.sessionId?(assistantWorkspaceId?`/api/workspaces/${encodeURIComponent(assistantWorkspaceId)}/sessions/${encodeURIComponent(session.sessionId)}`:assistantProjectId?`/api/projects/${encodeURIComponent(assistantProjectId)}/sessions/${encodeURIComponent(session.sessionId)}`:null):null;
+  const sessionBase=session.sessionId?(assistantWorkspaceId?`/api/workspaces/${encodeURIComponent(assistantWorkspaceId)}/sessions/${encodeURIComponent(session.sessionId)}`:assistantProjectId?`/api/projects/${encodeURIComponent(assistantProjectId)}/sessions/${encodeURIComponent(session.sessionId)}`:null):null;
+  const assistantBase = canReferenceResources ? sessionBase : null;
   const [assistantLabel,setAssistantLabel]=useState<{base:string;name:string}|null>(null);
   const assistantReadVersion=useRef(0);
   useEffect(()=>{
@@ -46,27 +46,41 @@ export function SessionConversationView({scrollRevision=0,allowedActions,onOpenF
   }, [session.modelSearch, session.running]);
   const conversationInput = useRef<ConversationInputHandle>(null);
   const viewport = useRef<HTMLDivElement>(null), content = useRef<HTMLDivElement>(null), following = useRef(true);
-  const [sendRevision, setSendRevision] = useState(0);
-  const inputHistory = useMemo(() => session.tree.entries.flatMap(({entry}) => {
-    const message=entry.message as Record<string,unknown> | undefined;
-    if (entry.type !== 'message' || message?.role !== 'user') return [];
-    const text=contentBlocks(message.content).filter(block=>block.type==='text').map(block=>block.text??'').join('\n');
-    return text.trim()?[text]:[];
-  }),[session.tree]);
-  const scrollToBottom = useCallback(() => { const node = viewport.current; if (node) node.scrollTop = node.scrollHeight; }, []);
-  useLayoutEffect(() => {
+  const lastTop = useRef(0);
+  const resumeFollowing = useCallback(() => {
+    const node = viewport.current;
+    if (!node) return;
     following.current = true;
-    scrollToBottom();
-  }, [session.sessionId, scrollRevision, sendRevision, scrollToBottom]);
+    node.scrollTop = node.scrollHeight;
+    lastTop.current = node.scrollTop;
+  }, []);
+  useLayoutEffect(resumeFollowing, [session.sessionId, scrollRevision, session.modelRevision, resumeFollowing]);
   useLayoutEffect(() => {
-    if (following.current) scrollToBottom();
-  }, [session.tree, session.temporary, session.pendingText, session.running, scrollToBottom]);
-  useLayoutEffect(() => {
-    if (!content.current || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => { if (following.current) scrollToBottom(); });
-    observer.observe(content.current);
-    return () => observer.disconnect();
-  }, [scrollToBottom]);
+    const node = viewport.current, body = content.current;
+    if (!node || !body) return;
+    const onScroll = () => {
+      const top = node.scrollTop;
+      // A queued scroll event can arrive after a new message has increased scrollHeight.
+      const gap = node.scrollHeight - node.clientHeight - top;
+      if (gap <= 1 || (top > lastTop.current && gap <= 32)) following.current = true;
+      else if (top < lastTop.current && gap > 32) following.current = false;
+      lastTop.current = top;
+    };
+    const pauseForEntry = () => { following.current = false; };
+    node.addEventListener('scroll', onScroll);
+    node.addEventListener('session-entry-reveal', pauseForEntry, true);
+    // Observe the committed deferred content and the space left by the composer.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (following.current) resumeFollowing();
+    });
+    observer?.observe(body);
+    observer?.observe(node);
+    return () => {
+      observer?.disconnect();
+      node.removeEventListener('scroll', onScroll);
+      node.removeEventListener('session-entry-reveal', pauseForEntry, true);
+    };
+  }, [resumeFollowing]);
   useEffect(() => {
     const body = content.current;
     if (!body) return;
@@ -120,7 +134,7 @@ export function SessionConversationView({scrollRevision=0,allowedActions,onOpenF
       }
     }}>
     <header className="surface__header min-h-0! px-3! py-3! sm:px-4! [&_h1]:mt-1! [&_h1]:text-lg! [&_p]:mt-1!"><div><span className="eyebrow">{label}</span>{header}<h1>{title}</h1><p>{purpose||'在当前会话中处理任务。'}</p></div></header>
-    <div ref={viewport} onScroll={event=>{const node=event.currentTarget;following.current=node.scrollHeight-node.clientHeight-node.scrollTop<=32;}} className="min-h-0 flex-1 overflow-auto px-3 py-3 sm:px-4"><div ref={content} className="mx-auto w-full min-w-0" onClick={event=>{const link=(event.target as Element).closest('a');const href=link?.getAttribute('href');if(href&&isLocalFileLink(href)){event.preventDefault();onOpenFileLink?.(href);}}}>{session.ready&&session.tree.entries.length===0&&!session.pendingText&&<div className="empty-state"><MessagesSquare size={28}/><h2>会话准备就绪</h2><p>输入任务后在此会话中执行。</p></div>}<Conversation key={session.sessionId} tree={session.tree} steeringQueue={session.steeringQueue} temporary={session.temporary} pendingText={session.pendingText} running={session.running} runMetrics={session.runMetrics} modelSearch={session.modelSearch.length>0?<Disclosure title={`模型内置搜索 · ${searchStatus}`}>{session.modelSearch.map((event,index)=>{const data=event.data as {type?:string;item?:{action?:{type?:string}}};const state=data.type?.split('.').at(-1);const label=state==='searching'?'正在搜索':state==='in_progress'?'搜索进行中':state==='completed'?'搜索调用完成':data.item?.action?.type==='open_page'?'读取网页':data.item?.action?.type==='find_in_page'?'页内查找':data.item?.action?.type==='search'?'搜索':event.api.startsWith('google-')?'返回搜索来源':'搜索调用';return <Disclosure key={index} title={`${label} · ${event.receivedAt}`}><pre className="m-0 max-w-full overflow-x-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-4 text-zinc-400">{JSON.stringify(event.data,null,2)}</pre></Disclosure>;})}</Disclosure>:undefined}/><ErrorToast message={session.error} onRetry={session.retryOpen}/></div></div>
-    <footer className="composer px-3! py-2! sm:px-4!"><PromptInput conversationInput={conversationInput} runOperation={session.runOperation} assistantName={assistantLabel?.base===assistantBase?assistantLabel.name:undefined} onSelectAssistant={assistantBase&&session.leaseId?async(id,signal)=>session.runOperation(async()=>{++assistantReadVersion.current;const view=await api.selectSessionAssistant(assistantBase,id,session.leaseId!,signal);if(!signal.aborted){++assistantReadVersion.current;setAssistantLabel({base:assistantBase,name:view.name});}}):undefined} assistantProjectId={assistantProjectId} assistantWorkspaceId={assistantWorkspaceId} key={session.sessionId} contextFiles={session.contextFiles} onRemoveContextFile={session.removeContextFile} inputHistory={inputHistory} draftKey={`session:${session.sessionId}`} placeholder={`交给 ${title} 处理`} running={session.running} stopping={session.stopping} blocked={session.operationPending||!session.ready||session.compacting||session.stopping||!!blockedReason||(session.running?allowedActions?.steer?.allowed===false:allowedActions?.send.allowed===false)} blockedReason={session.connection!=='open'?'会话已关闭':!session.ready?'模型或连接暂不可用，请查看会话设置':session.compacting?'正在压缩原生上下文':session.operationPending?'会话操作正在提交':blockedReason} onSubmit={(text,references,webSearch,toolSearch,tools)=>{following.current=true;scrollToBottom();setSendRevision(value=>value+1);return session.send(text,references,webSearch,toolSearch,tools);}} onStop={session.running&&allowedActions?.interrupt.allowed!==false?()=>void session.interrupt():undefined}/></footer>
+    <div ref={viewport} className="min-h-0 flex-1 overflow-auto px-3 py-3 sm:px-4"><div ref={content} className="mx-auto w-full min-w-0" onClick={event=>{const link=(event.target as Element).closest('a');const href=link?.getAttribute('href');if(href&&isLocalFileLink(href)){event.preventDefault();onOpenFileLink?.(href);}}}>{session.ready&&session.tree.entries.length===0&&!session.pendingText&&<div className="empty-state"><MessagesSquare size={28}/><h2>会话准备就绪</h2><p>输入任务后在此会话中执行。</p></div>}<Conversation key={session.sessionId} tree={session.tree} steeringQueue={session.steeringQueue} temporary={session.temporary} pendingText={session.pendingText} running={session.running} runMetrics={session.runMetrics} modelSearch={session.modelSearch.length>0?<Disclosure title={`模型内置搜索 · ${searchStatus}`}>{session.modelSearch.map((event,index)=>{const data=event.data as {type?:string;item?:{action?:{type?:string}}};const state=data.type?.split('.').at(-1);const label=state==='searching'?'正在搜索':state==='in_progress'?'搜索进行中':state==='completed'?'搜索调用完成':data.item?.action?.type==='open_page'?'读取网页':data.item?.action?.type==='find_in_page'?'页内查找':data.item?.action?.type==='search'?'搜索':event.api.startsWith('google-')?'返回搜索来源':'搜索调用';return <Disclosure key={index} title={`${label} · ${event.receivedAt}`}><pre className="m-0 max-w-full overflow-x-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-4 text-zinc-400">{JSON.stringify(event.data,null,2)}</pre></Disclosure>;})}</Disclosure>:undefined}/><ErrorToast message={session.error} onRetry={session.retryOpen}/></div></div>
+    <footer className="composer px-3! py-2! sm:px-4!"><PromptInput conversationInput={conversationInput} runOperation={session.runOperation} assistantName={assistantLabel?.base===assistantBase?assistantLabel.name:undefined} onSelectAssistant={assistantBase&&session.leaseId?async(id,signal)=>session.runOperation(async()=>{++assistantReadVersion.current;const view=await api.selectSessionAssistant(assistantBase,id,session.leaseId!,signal);if(!signal.aborted){++assistantReadVersion.current;setAssistantLabel({base:assistantBase,name:view.name});}}):undefined} assistantProjectId={assistantProjectId} assistantWorkspaceId={assistantWorkspaceId} key={session.sessionId} contextFiles={session.contextFiles} onRemoveContextFile={session.removeContextFile} tree={session.tree} sessionBase={sessionBase} draftKey={`session:${session.sessionId}`} placeholder={`交给 ${title} 处理`} running={session.running} stopping={session.stopping} blocked={session.operationPending||!session.ready||session.compacting||session.stopping||!!blockedReason||(session.running?allowedActions?.steer?.allowed===false:allowedActions?.send.allowed===false)} blockedReason={session.connection!=='open'?'会话已关闭':!session.ready?'模型或连接暂不可用，请查看会话设置':session.compacting?'正在压缩原生上下文':session.operationPending?'会话操作正在提交':blockedReason} onSubmit={(text,references,webSearch,toolSearch,tools)=>{resumeFollowing();return session.send(text,references,webSearch,toolSearch,tools);}} onStop={session.running&&allowedActions?.interrupt.allowed!==false?()=>void session.interrupt():undefined}/></footer>
   </main>;
 }

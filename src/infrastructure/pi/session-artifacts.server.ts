@@ -14,8 +14,16 @@ export function persistManager(manager: SessionManager, expected?: string) {
   const complete = [header, ...manager.getEntries()];
   let prefix = '';
   try { prefix = readFileSync(file, 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-  const existing = prefix ? prefix.trimEnd().split('\n').map(line => JSON.parse(line)) : [];
-  if (prefix && !prefix.endsWith('\n') || existing.length > complete.length || existing.some((entry,index) => JSON.stringify(entry) !== JSON.stringify(complete[index]))) throw new DomainError('REQUEST_UNKNOWN', '内存树与原生文件不一致，不能覆盖历史', 409, true);
+  const existing = prefix ? prefix.trimEnd().split('\n') : [];
+  if (prefix && !prefix.endsWith('\n') || existing.length > complete.length || existing.some((line,index) => {
+    const serialized = JSON.stringify(complete[index]);
+    return line !== serialized && JSON.stringify(JSON.parse(line)) !== serialized;
+  })) throw new DomainError('REQUEST_UNKNOWN', '内存树与原生文件不一致，不能覆盖历史', 409, true);
+  if (existing.length === complete.length) {
+    const digest = createHash('sha256').update(prefix).digest('hex');
+    if (fileDigest(file) !== digest) throw new DomainError('REQUEST_UNKNOWN', '原生文件在核验期间变化，请核对', 409, true);
+    return digest;
+  }
   const bytes = prefix + complete.slice(existing.length).map(entry => JSON.stringify(entry)).join('\n') + (existing.length < complete.length ? '\n' : '');
   const temporary = file + '.' + randomUUID() + '.tmp';
   const fd = openSync(temporary, 'wx', 0o600);

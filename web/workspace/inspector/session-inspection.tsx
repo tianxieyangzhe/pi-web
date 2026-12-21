@@ -152,7 +152,17 @@ export function SessionInspection({tree,settings,onLocate,selected,onSelect,cont
       <div role="tabpanel" id={`${id}-settings-panel`} aria-labelledby={`${id}-settings-tab`} tabIndex={tab==='settings'?0:-1} aria-hidden={tab!=='settings'} inert={tab!=='settings'} className={`min-h-0 overflow-auto ${tab==='settings'?'visible':'invisible'}`}><div className="space-y-5 p-5 text-sm">{settings}</div></div>{tab==='context'&&<div role="tabpanel" id={`${id}-context-panel`} aria-labelledby={`${id}-context-tab`} tabIndex={0} className="absolute inset-0 overflow-auto">{contextBase?<SessionContextContent key={contextBase} base={contextBase}/>:<p className="p-4 text-xs text-slate-500">请先选择会话。</p>}</div>}{tab==='tree'&&<div role="tabpanel" id={`${id}-tree-panel`} aria-labelledby={`${id}-tree-tab`} tabIndex={0} className="absolute inset-0 overflow-hidden"><SessionTreeNavigator tree={tree} onLocate={onLocate} selected={selected} onSelect={onSelect}/></div>}</div></div>;
 }
 export function locateSessionEntry(id:string) {
-  const target=[...document.querySelectorAll<HTMLElement>('[data-entry-id]')].find(element=>element.dataset.entryId===id);
+  const findTarget=()=>[...document.querySelectorAll<HTMLElement>('[data-entry-id]')].find(element=>element.dataset.entryId===id);
+  let target=findTarget();
+  if (!target) {
+    const group=[...document.querySelectorAll<HTMLDetailsElement>('details[data-group-entries]')]
+      .find(element=>JSON.parse(element.dataset.groupEntries!).includes(id));
+    if (!group) return false;
+    // Native toggle is queued. Mount the group before looking for the entry.
+    group.open=true;
+    flushSync(()=>group.dispatchEvent(new Event('toggle')));
+    target=findTarget();
+  }
   if(!target)return false;
   let ancestor=target.parentElement;while(ancestor){if(ancestor instanceof HTMLDetailsElement)ancestor.open=true;ancestor=ancestor.parentElement;}
   flushSync(()=>target.dispatchEvent(new Event('session-entry-reveal')));

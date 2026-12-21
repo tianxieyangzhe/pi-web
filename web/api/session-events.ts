@@ -65,7 +65,8 @@ export function subscribeSession(base: string, options: { onReady: (lease: Sessi
     else { if (reconnect) { clearTimeout(reconnect); reconnect = undefined; } void connect(); }
   };
   document.addEventListener('visibilitychange', visibilityChanged);
-  void connect();
+  // React can dispose and remount a subscription in the same commit.
+  queueMicrotask(() => { if (generation === 0) void connect(); });
   return () => { disposed = true; document.removeEventListener('visibilitychange', visibilityChanged); ++generation; if (reconnect) clearTimeout(reconnect); release(); };
 }
 

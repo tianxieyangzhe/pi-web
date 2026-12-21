@@ -1,4 +1,4 @@
-export type InlineAttachment = { id: string; label: string; file?: File };
+export type InlineAttachment = { id: string; label: string; file?: File; imageSrc?: string };
 export const attachmentToken = (id: string) => `\uE000${id}\uE001`;
 const tokens = /\uE000([^\uE001]+)\uE001/g;
 export function attachmentIds(value: string) { return Array.from(value.matchAll(tokens), match => match[1]); }

@@ -9,14 +9,20 @@ test('message and assistant APIs send current SDK sections to a controlled provi
  try{({PiSessionRuntime}=require('../src/infrastructure/pi/pi-session-runtime.server.ts'));({createAgentRepository}=require('../src/infrastructure/database/agent-repository.ts'));({createSessionRepository}=require('../src/infrastructure/database/session-repository.ts'));({createSessionAssistantStore}=require('../src/infrastructure/database/session-assistant-repository.ts'));({createSessionAssistantAccess}=require('../src/application/session-assistant-service.ts'));({createSessionExecutionService}=require('../src/application/session-execution-service.ts'));({createSessionToolsService}=require('../src/application/session-tools-service.ts'));({initializeSession}=require('./support/initialize-pi-session.ts'));schema=require('../src/infrastructure/database/schema.server.ts').usersTargetSchema;({previewAssistantPrompt}=require('../src/infrastructure/pi/assistant-prompt.server.ts'));({currentETag}=require('../src/domain/assistant.ts'));}finally{Module._load=original;}
  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'assistant-runtime-api-'))),db=new Database(':memory:');db.exec(schema);db.pragma('foreign_keys=ON');
  const requests=[];let release=null,hold=false;
- const server=http.createServer(async(req,res)=>{let text='';for await(const chunk of req)text+=chunk;requests.push(JSON.parse(text));const finish=()=>{if(res.writableEnded)return;res.writeHead(200,{'content-type':'text/event-stream'});res.write('data: '+JSON.stringify({id:'controlled',object:'chat.completion.chunk',created:1,model:'controlled',choices:[{index:0,delta:{role:'assistant',content:'ok'},finish_reason:null}]})+'\n\n');res.write('data: '+JSON.stringify({id:'controlled',object:'chat.completion.chunk',created:1,model:'controlled',choices:[{index:0,delta:{},finish_reason:'stop'}]})+'\n\n');res.end('data: [DONE]\n\n');};if(hold)release=finish;else finish();});
+ const server=http.createServer(async(req,res)=>{let text='';for await(const chunk of req)text+=chunk;requests.push(JSON.parse(text));
+  if(requests.length===1){
+   res.writeHead(503,{'content-type':'application/json'});
+   res.end(JSON.stringify({error:{code:'server_busy',message:'Our servers are currently busy. Please try again in a moment.'}}));
+   return;
+  }
+  const finish=()=>{if(res.writableEnded)return;res.writeHead(200,{'content-type':'text/event-stream'});res.write('data: '+JSON.stringify({id:'controlled',object:'chat.completion.chunk',created:1,model:'controlled',choices:[{index:0,delta:{role:'assistant',content:'ok'},finish_reason:null}]})+'\n\n');res.write('data: '+JSON.stringify({id:'controlled',object:'chat.completion.chunk',created:1,model:'controlled',choices:[{index:0,delta:{},finish_reason:'stop'}]})+'\n\n');res.end('data: [DONE]\n\n');};if(hold)release=finish;else finish();});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const modelRuntime=await pi.ModelRuntime.create({credentials:{async read(){},async list(){return [];},async modify(){},async delete(){}},modelsPath:null,allowModelNetwork:false,refreshOnCreate:false});
  modelRuntime.registerProvider('controlled',{baseUrl:`http://127.0.0.1:${server.address().port}/v1`,apiKey:'fake',api:'openai-completions',models:['controlled','controlled-next'].map(id=>({id,name:id,reasoning:false,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:128000,maxTokens:1000}))});
  db.prepare("INSERT INTO projects VALUES('p','Project',NULL,'code',?,'active','t','t')").run(root);
  const agents=createAgentRepository(db),sessions=createSessionRepository(db),manager=initializeSession('prompt',root,root),ref={kind:'pi',cwd:root,sessionFile:manager.getSessionFile(),sessionId:manager.getSessionId()};
  const record=sessions.create({projectId:'p',purpose:'preserve',agentId:'agent_default',mcpIds:[],mcpSnapshots:[],nativeRef:ref});
- const runtime=new PiSessionRuntime(async()=>({runtime:modelRuntime,defaults:{provider:'controlled',modelId:'controlled'},models:modelRuntime.getModels(),configuration:{models:'controlled',settings:'controlled'}}));
+ const runtime=new PiSessionRuntime(async()=>({runtime:modelRuntime,sessionNetwork:{retry:{enabled:true,maxRetries:1,baseDelayMs:10,provider:{maxRetries:0}}},defaults:{provider:'controlled',modelId:'controlled'},models:modelRuntime.getModels(),configuration:{models:'controlled',settings:'controlled'}}));
  const selection=createSessionAssistantAccess(createSessionAssistantStore(db),id=>agents.get(id)),projects={get:()=>({id:'p',name:'Project',status:'active',rootPath:root})};
  const execution=createSessionExecutionService({sessions,projects,catalog:{getAgent:id=>agents.get(id)},assistants:selection,runtime}),tools=createSessionToolsService({sessions,projects,runtime,execution,assertWritable(){},present:v=>v,catalog:{getAgent:id=>agents.get(id)}});
  const opened=await tools.open('p',record.id,'open'),lease=opened.leaseId;
@@ -24,7 +30,21 @@ test('message and assistant APIs send current SDK sections to a controlled provi
  async function send(key){await tools.accept('p',record.id,{content:key},key,lease);await waitFor(()=>sessions.get(record.id).state==='idle'&&requests.length>0);}
  const prompt=request=>request.messages.filter(m=>m.role==='system'||m.role==='developer').map(m=>typeof m.content==='string'?m.content:JSON.stringify(m.content)).join('\n');
  try{
-  await send('default');const defaultPrompt=prompt(requests.at(-1));assert(defaultPrompt.includes('<project name="Project" directory='));assert(defaultPrompt.includes('<rules>'));assert(defaultPrompt.includes('<tools>'));assert(!defaultPrompt.includes('<docs>'));assert(!defaultPrompt.includes('<addendum>'));assert(requests.at(-1).tools.length>0);assert(defaultPrompt.includes('<model>'));assert(defaultPrompt.includes('controlled'));
+  const retries=[];
+  const unsubscribe=execution.events.subscribe(record.id,lease,frame=>{
+   if(frame.event==='message'&&frame.data.type.startsWith('auto_retry_'))retries.push(frame.data.payload);
+  },()=>{});
+  await send('default');
+  assert.equal(requests.length,2);
+  assert.deepEqual(retries.map(event=>event.type),['auto_retry_start','auto_retry_end']);
+  assert.equal(retries[0].maxAttempts,1);
+  assert.equal(retries[1].success,true);
+  const history=(await execution.messages(record.id)).entries.map(item=>item.entry);
+  const [failure,edit,success]=history.slice(-3);
+  assert.match(failure.message.errorMessage,/servers are currently busy/);
+  assert.equal(edit.type,'context_edit');assert.equal(edit.targetId,failure.id);assert.equal(edit.replacement,null);
+  assert.equal(success.parentId,edit.id);assert.equal(success.message.stopReason,'stop');
+  const defaultPrompt=prompt(requests.at(-1));assert(defaultPrompt.includes('<project name="Project" directory='));assert(defaultPrompt.includes('<rules>'));assert(defaultPrompt.includes('<tools>'));assert(!defaultPrompt.includes('<docs>'));assert(!defaultPrompt.includes('<addendum>'));assert(requests.at(-1).tools.length>0);assert(defaultPrompt.includes('<model>'));assert(defaultPrompt.includes('controlled'));
   await tools.switchModel('p',record.id,{provider:'controlled',modelId:'controlled-next'},'switch-model',lease);await send('model-switched');const switchedPrompt=prompt(requests.at(-1));assert.equal(requests.at(-1).model,'controlled-next');assert.match(switchedPrompt,/<model>[^]*controlled-next[^]*<\/model>/);assert(!switchedPrompt.includes('<docs>'));
   const a=agents.create({name:'Current',description:null,scope:'project',source:{kind:'project',projectId:'p'},promptMode:'inherit',basePrompt:'',workspaceContent:[],projectContents:[{projectId:'p',content:[{tag:'description',text:'Original details',children:[]}]}],status:'active',isScopeDefault:false});
   let selected=execution.assistant(record.id);execution.changeAssistant(record.id,{assistantId:a.id},selected.writeETag,lease);
@@ -34,6 +54,7 @@ test('message and assistant APIs send current SDK sections to a controlled provi
   const custom='  USER COMPLETE PROMPT\n<docs>User text stays literal</docs>\n工具由用户说明。  ';const general=agents.create({name:'General',description:null,scope:'general',source:null,promptMode:'replace',basePrompt:custom,workspaceContent:[],projectContents:[],status:'active',isScopeDefault:false});selected=execution.assistant(record.id);execution.changeAssistant(record.id,{assistantId:general.id},selected.writeETag,lease);await send('complete-replacement');assert.equal(prompt(requests.at(-1)),custom);assert(requests.at(-1).tools.length>0);
   const config=require('../src/domain/assistant.ts').currentConfiguration(agents.get(general.id));const xml=require('../src/domain/assistant.ts').applicationPrompt(config,[projects.get('p')],'p');assert.equal(xml,'');const preview=await previewAssistantPrompt(config,root,xml);assert.equal(preview,custom);
   selected=execution.assistant(record.id);execution.changeAssistant(record.id,{assistantId:'agent_plain'},selected.writeETag,lease);await send('plain');assert.equal(prompt(requests.at(-1)),'');assert(requests.at(-1).tools.length>0);
+  unsubscribe();
   assert.deepEqual(sessions.get(record.id).nativeRef,ref);assert.equal(sessions.get(record.id).purpose,'preserve');assert.equal(fs.readdirSync(root).filter(name=>name==='agents'||name==='project-rules').length,0);
  }finally{release?.();await execution.close(record.id);const handle=runtime.getHandle(record.id);if(handle)await runtime.close(handle);await new Promise(resolve=>server.close(resolve));db.close();fs.rmSync(root,{recursive:true,force:true});}
 });

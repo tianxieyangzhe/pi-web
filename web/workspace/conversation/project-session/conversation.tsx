@@ -5,15 +5,34 @@ import { Button } from "../../../components/button";
 import { Response } from "../ai-elements/response";
 import { CopyCodeButton } from "../ai-elements/copy-code-button";
 import { isReferenceEntry, referenceTreeProjection } from "../reference-tree-projection";
-import { contentBlocks, temporaryMessage } from "../session-tree-projection";
+import { contentBlocks, retryGroups, temporaryMessage, type RetryGroup } from "../session-tree-projection";
 import type { TemporaryNode } from "../use-session-tree";
 import type { SessionRunMetrics, SessionTokenUsage } from "../../../../src/domain/session-run-metrics";
 
 const rawClass = "m-0 max-w-full overflow-x-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-4 text-zinc-400 [overflow-wrap:anywhere]";
 const Raw = memo(function Raw({ value }: { value: unknown }) { return <pre className={rawClass}>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>; });
-export function Disclosure({ title, children, open = false, onOpenChange, eager = false }: { title: string; children: ReactNode; open?: boolean; eager?: boolean; onOpenChange?:(open:boolean)=>void }) {
+export function Disclosure({ title, children, open = false, onOpenChange, entryIds, failure = false }: { title: string; children: ReactNode; open?: boolean; entryIds?: string[]; failure?: boolean; onOpenChange?:(open:boolean)=>void }) {
   const [visited,setVisited]=useState(open);
-  return <details open={onOpenChange ? open : open || undefined} onToggle={event=>{if(event.target===event.currentTarget){if(event.currentTarget.open)setVisited(true);onOpenChange?.(event.currentTarget.open);}}} className="min-w-0 text-[10px] leading-4 text-zinc-400"><summary className="w-fit cursor-pointer focus-visible:outline-2">{title}</summary><div className="grid min-w-0 gap-1 pt-1">{(eager||visited||open)&&children}</div></details>;
+  return <details data-group-entries={entryIds && !visited && !open ? JSON.stringify(entryIds) : undefined} open={onOpenChange ? open : open || undefined} onToggle={event=>{if(event.target===event.currentTarget){if(event.currentTarget.open)setVisited(true);onOpenChange?.(event.currentTarget.open);}}} className="min-w-0 text-[10px] leading-4 text-zinc-400"><summary className={`w-fit cursor-pointer focus-visible:outline-2 ${failure ? 'text-xs leading-5 text-amber-800' : ''}`}>{title}</summary><div className="grid min-w-0 gap-1 pt-1">{(visited||open)&&children}</div></details>;
+}
+function RetryDetails({ group, live }: { group?: RetryGroup; live?: TemporaryNode }) {
+  const event = live?.events.at(-1);
+  const info = event?.payload as { attempt?: number; maxAttempts?: number; delayMs?: number; success?: boolean } | undefined;
+  const count = info?.attempt ?? live?.events.filter(item => item.type === 'auto_retry_start').length;
+  let title = group?.title ?? '自动重试已结束';
+  let failed = group?.failed ?? false;
+  if (event?.type === 'auto_retry_start') {
+    failed = false;
+    const delay = typeof info?.delayMs === 'number' ? ` · 计划等待 ${info.delayMs / 1000} 秒` : '';
+    title = live?.retryOutput ? `重试 ${count} 次，已恢复输出` : `自动重试 ${count} / ${info?.maxAttempts ?? '?'}${delay}`;
+  } else if (event?.type === 'auto_retry_end' && typeof info?.success === 'boolean') {
+    failed = !info.success;
+    title = failed ? `重试 ${count} 次后仍失败` : `重试 ${count} 次，已恢复`;
+  }
+  return <Disclosure title={title} failure={failed} entryIds={group?.nodes.map(node => node.id)}>
+    {group?.nodes.map(node => <div key={node.id} data-entry-id={node.id}><Raw value={node} /></div>)}
+    {live && <Raw value={live.events} />}
+  </Disclosure>;
 }
 function UserInputPreview({children}:{children:ReactNode}) {
   const content=useRef<HTMLDivElement>(null);
@@ -33,6 +52,7 @@ function emptyAssistant(message:Record<string,unknown>) {
 }
 const MessageContent = memo(function MessageContent({ message, textOnly = false }: { message: Record<string, unknown>; textOnly?: boolean }) {
   if(emptyAssistant(message))return <Disclosure title="该回复节点没有正文"><Raw value={message}/></Disclosure>;
+  const error = message.errorMessage == null ? null : String(message.errorMessage);
   const content = <div className="grid min-w-0 gap-1 text-sm leading-6 text-zinc-800 [overflow-wrap:anywhere]">
     {contentBlocks(message.content).filter(block => !textOnly || block.type === "text").map((block, index) => {
       if (block.type === "text") return <Response key={index} className="gap-2! leading-6" showImages={message.role === 'assistant'}>{block.text ?? ""}</Response>;
@@ -58,7 +78,9 @@ const MessageContent = memo(function MessageContent({ message, textOnly = false 
       }
       return <Disclosure key={index} title={block.type === "image" ? "图片内容" : `内容 · ${block.type}`}><Raw value={block} /></Disclosure>;
     })}
-    {message.errorMessage != null && <p className="m-0 text-sm text-red-700" role="alert">{String(message.errorMessage)}</p>}
+    {error !== null && <Disclosure failure title={message.stopReason === 'aborted' ? '请求已停止' : '模型请求失败'}>
+      <pre className="m-0 whitespace-pre-wrap text-xs leading-5 text-zinc-600 [overflow-wrap:anywhere]">{error}</pre>
+    </Disclosure>}
   </div>;
   return message.role==='user'?<UserInputPreview>{content}</UserInputPreview>:content;
 });
@@ -150,16 +172,8 @@ const ConversationContent = memo(function ConversationContent({ tree, temporary,
     }
   }
 
-  const retryEvents = temporary.flatMap(item => item.events.filter(event => event.type === 'auto_retry_start' || event.type === 'auto_retry_end'));
-  const latestRetry = retryEvents.at(-1);
-  const currentRetryEvents = latestRetry ? retryEvents.filter(event => event.runId === latestRetry.runId) : [];
-  const retryPayload = latestRetry?.payload as { attempt?:number; maxAttempts?:number; delayMs?:number; errorMessage?:string; success?:boolean; finalError?:string } | undefined;
-  const retryTitle = latestRetry?.type === 'auto_retry_start'
-    ? `自动重试 · ${retryPayload?.attempt ?? '?'} / ${retryPayload?.maxAttempts ?? '?'} · 计划等待 ${typeof retryPayload?.delayMs === 'number' ? retryPayload.delayMs / 1000 : '?'} 秒`
-    : latestRetry?.type === 'auto_retry_end' ? `自动重试${retryPayload?.success === true ? '成功' : retryPayload?.success === false ? '失败' : '结束'}` : '';
-  const visibleTemporary = temporary.filter(item => !item.entryId || !entries.has(item.entryId))
-    .map(item => ({...item, events:item.events.filter(event => event.type !== 'auto_retry_start' && event.type !== 'auto_retry_end')}))
-    .filter(item => item.events.length > 0);
+  const retries = temporary.filter(item => item.events[0]?.type === 'auto_retry_start' || item.events[0]?.type === 'auto_retry_end');
+  const visibleTemporary = temporary.filter(item => (!item.entryId || !entries.has(item.entryId)) && !retries.includes(item));
   const resultToolIds=new Set([...tree.entries.map(({entry})=>entry.message),...visibleTemporary.map(temporaryMessage)]
     .flatMap(value=>{const message=value as Record<string,unknown>|null|undefined;return message?.role==='toolResult'&&typeof message.toolCallId==='string'?[message.toolCallId]:[];}));
   function toolDisclosure(value:Record<string,unknown>,fallbackKey:string,complete:boolean,events?:TemporaryNode['events']) {
@@ -185,9 +199,23 @@ const ConversationContent = memo(function ConversationContent({ tree, temporary,
     if(message?.role==='toolResult'){const id=typeof message.toolCallId==='string'?message.toolCallId:fallback;calls.set(id,String(message.toolName??'tool'));returned.add(id);}
     return {calls,returned,failed:message?.role==='toolResult'&&!!message.isError};
   }
+  const attemptsById = useMemo(() => imageDiscussion ? undefined : retryGroups(tree, childCounts), [imageDiscussion, tree, childCounts]);
+  const liveRetries = new Map<string, TemporaryNode>();
+  const unlinkedRetries = retries.filter(item => {
+    const group = item.afterEntryId ? attemptsById?.get(item.afterEntryId) : undefined;
+    if (!group) return true;
+    liveRetries.set(group.nodes[0].id, item);
+    return false;
+  });
   const historicalRows = useMemo(() => {
     const rows: Row[] = [];
     for(const {entry} of projection.items) {
+      const group = attemptsById?.get(entry.id);
+      if (group) {
+        if (group.nodes[0].id !== entry.id) continue;
+        rows.push({key:entry.id,entryId:entry.id,parentId:entry.parentId,content:null,calls:new Map(),returned:new Set(),failed:false});
+        continue;
+      }
       const originalMessage = entry.message as Record<string, unknown> | undefined;
       const {message,body}=imageDiscussion?{message:originalMessage,body:null}:splitAssistantTools(originalMessage);
       if(body)rows.push({key:`${entry.id}:body`,content:<HistoricalMessage message={body}/>,calls:new Map(),returned:new Set(),failed:false});
@@ -206,8 +234,11 @@ const ConversationContent = memo(function ConversationContent({ tree, temporary,
       rows.push({user:role==='user',answer:role==='assistant'&&contentBlocks(message?.content).some(block=>block.type==='text'&&block.text?.trim()),key:entry.id,content:collapsed ? <Disclosure title={tool ? "工具过程" : role === "assistant" ? "模型过程" : `过程 · ${role}`}><Raw value={entry} /></Disclosure> : content,...activity(message,entry.id),process:entry.type==='custom'||entry.type==='custom_message',entryId:entry.id,parentId:entry.parentId});
     }
     return rows;
-  }, [projection, imageDiscussion, expandedTools, afterTurns]);
-  const rows = historicalRows.slice();
+  }, [projection, attemptsById, imageDiscussion, expandedTools, afterTurns]);
+  const rows = historicalRows.map(row => {
+    const group = attemptsById?.get(row.key);
+    return group ? { ...row, content: <RetryDetails group={group} live={liveRetries.get(row.key)} /> } : row;
+  });
     if(pendingText)rows.push({key:'pending-input',calls:new Map(),returned:new Set(),failed:false,content:<article className="ml-auto grid w-3/4 min-w-0 gap-1 rounded-lg bg-sky-100 px-3 py-2 text-left"><span className="text-[11px] text-zinc-500">你 · 等待原生输入事件确认</span><UserInputPreview><div className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{pendingText}</div></UserInputPreview></article>});
     for(const item of visibleTemporary) {
       if(item.events.some(event=>event.type==='model_search')){rows.push({key:item.key,content:modelSearch,calls:new Map(),returned:new Set(),failed:false});continue;}
@@ -296,13 +327,10 @@ const ConversationContent = memo(function ConversationContent({ tree, temporary,
       toolGroupOccurrences.set(firstCall,occurrence+1);
       const key=JSON.stringify(['tools',firstCall,occurrence]),names=[...new Set(group.calls.values())],pending=[...group.calls.keys()].some(id=>!group.returned.has(id));
       const title=`工具调用 · ${group.calls.size} 次 · ${names.slice(0,3).join('、')}${names.length>3?' 等':''}${group.failed?' · 有失败':''}${pending&&running&&group===groups.at(-1)?' · 执行中':''}`;
-      return <div key={key} style={{contentVisibility:'auto',containIntrinsicSize:'auto 24px'}}><Disclosure eager title={title} open={expandedGroups.has(key)} onOpenChange={open=>setExpandedGroups(current=>{if(current.has(key)===open)return current;const next=new Set(current);if(open)next.add(key);else next.delete(key);return next;})}>{group.rows.map(row=><div className="min-w-0" key={row.key}>{row.content}</div>)}</Disclosure></div>;
+      return <div key={key} style={{contentVisibility:'auto',containIntrinsicSize:'auto 24px'}}><Disclosure entryIds={group.rows.flatMap(row=>row.entryId?[row.entryId]:[])} title={title} open={expandedGroups.has(key)} onOpenChange={open=>setExpandedGroups(current=>{if(current.has(key)===open)return current;const next=new Set(current);if(open)next.add(key);else next.delete(key);return next;})}>{group.rows.map(row=><div className="min-w-0" key={row.key}>{row.content}</div>)}</Disclosure></div>;
     })}
     {steeringQueue.map((text,index)=><article key={index} className="ml-auto w-3/4 rounded-lg bg-sky-100 px-3 py-2"><span className="text-[11px] text-zinc-500">纠正 · 等待 Pi 消费</span><UserInputPreview><div className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{text}</div></UserInputPreview></article>)}
-    {latestRetry&&<Disclosure title={retryTitle}>
-      {(retryPayload?.finalError??retryPayload?.errorMessage)&&<Raw value={retryPayload?.finalError??retryPayload?.errorMessage}/>}
-      <Raw value={currentRetryEvents}/>
-    </Disclosure>}
+    {unlinkedRetries.map(item => <RetryDetails key={item.key} live={item} />)}
     {!imageDiscussion && <WaitingIndicator running={running} metrics={runMetrics} tokenUsage={tree.tokenUsage} latestRunUsage={tree.latestRunUsage}/>}
   </section>;
 });

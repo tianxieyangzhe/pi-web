@@ -77,7 +77,7 @@ export class SessionEvents {
     }
     if(event.type==='run_started')this.metrics.set(sessionId,{start:event,latest:null,at:this.clock()});
     if(event.type==='run_progress'||event.type==='run_metrics'){const stats=this.metrics.get(sessionId);if(stats&&(stats.start.payload as {requestId:string}).requestId===(event.payload as {requestId:string}).requestId){stats.latest=event;stats.at=this.clock();}}
-    if (['session_state','agent_start','agent_settled','complete','error','entry_appended','entry_link','context_changed','thinking_level_changed','compaction_start','compaction_end'].includes(event.type)) applicationChanges.publish({topic:'session',key:sessionId});
+    if (['session_state','agent_start','agent_settled','complete','error','entry_appended','entry_link','context_changed','model_changed','thinking_level_changed','compaction_start','compaction_end'].includes(event.type)) applicationChanges.publish({topic:'session',key:sessionId});
     for (const c of [...this.connections.values()]) if (c.sessionId === sessionId) {
       try { c.send({ event: "message", data: event }); } catch { c.close(); }
     }

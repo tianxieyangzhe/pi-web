@@ -14,11 +14,37 @@ export function NativeContextSection({projectId,sessionId,onBusy,onRestore,runni
   const mounted=useRef(false);
   const sequence=useRef(0);
   const accept=useCallback((result:NativeContextInspection)=>{setValue(result);onBusy(result.compactionState==="running");},[onBusy]);
-  const refresh=useCallback(async()=>{if(!sessionId)return;const version=++sequence.current,key=identity.current;try{const result=await (contextApi?contextApi.inspect():api.getNativeContext(projectId,sessionId));if(mounted.current&&key===identity.current&&version===sequence.current){accept(result);setError('');}}catch(cause){if(mounted.current&&version===sequence.current)setError(cause instanceof Error?cause.message:'无法读取上下文');}},[projectId,sessionId,contextApi,accept]);
-  useEffect(()=>{mounted.current=true;setValue(null);setError('');setPending(null);void refresh();return()=>{mounted.current=false;sequence.current++;};},[refresh]);
-  useEffect(()=>{if(eventRevision)void refresh();},[eventRevision,refresh]);
-  const wasRunning=useRef(running);
-  useEffect(()=>{if(wasRunning.current&&!running)void refresh();wasRunning.current=running;},[running,refresh]);
+  const inFlight = useRef<{ again: boolean; work: Promise<void> } | null>(null);
+  const refresh = useCallback(() => {
+    if (!sessionId) return;
+    // Events arriving after a read started need one fresh sample, not the same promise.
+    if (inFlight.current) {
+      inFlight.current.again = true;
+      return inFlight.current.work;
+    }
+    const key = identity.current;
+    const read = { again: false, work: Promise.resolve() };
+    inFlight.current = read;
+    read.work = (async () => {
+      do {
+        read.again = false;
+        const version = ++sequence.current;
+        try {
+          const result = await (contextApi ? contextApi.inspect() : api.getNativeContext(projectId, sessionId));
+          if (mounted.current && key === identity.current && version === sequence.current) {
+            accept(result);
+            setError('');
+          }
+        } catch (cause) {
+          if (mounted.current && key === identity.current && version === sequence.current) setError(cause instanceof Error ? cause.message : '无法读取上下文');
+        }
+      } while (read.again && inFlight.current === read && mounted.current && key === identity.current);
+      if (inFlight.current === read) inFlight.current = null;
+    })();
+    return read.work;
+  }, [projectId, sessionId, contextApi, accept]);
+  useEffect(()=>{mounted.current=true;setValue(null);setError('');setPending(null);return()=>{mounted.current=false;sequence.current++;inFlight.current=null;};},[refresh]);
+  useEffect(()=>{void refresh();},[eventRevision,running,refresh]);
   async function act(action:"refresh"|"compact"|"cancel"|"restore"|"clear"){
     if(!sessionId||pending||(blocked&&action!=='refresh'&&action!=='cancel'))return;
     const key=`${projectId}:${sessionId}`,version=++sequence.current;setPending(action);setError("");

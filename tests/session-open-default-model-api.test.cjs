@@ -14,6 +14,7 @@ for(const scope of ['project','workspace'])for(const fresh of [false,true])test(
   const model=id=>({id,name:id,reasoning:true,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:64000,maxTokens:1234});
   const models=(ids=['default','chosen'])=>fs.writeFileSync(path.join(configRoot,'models.json'),JSON.stringify({providers:{test:{api:'openai-completions',baseUrl:'http://localhost:1/v1',apiKey:'offline',models:ids.map(model)}}}));
   const settings=(id,enabledModels=['test/*'])=>fs.writeFileSync(path.join(configRoot,'settings.json'),JSON.stringify({defaultProvider:'test',defaultModel:id,enabledModels}));
+  fs.mkdirSync(path.join(configRoot,'sessions'));
   models();settings('default');
   const runtime=new m.PiSessionRuntime(()=>m.loadModelConfiguration(configRoot,configRoot));
   // Keep initialization inside temporary files while exercising the application open API.
@@ -33,7 +34,7 @@ for(const scope of ['project','workspace'])for(const fresh of [false,true])test(
     if(scope==='project'){
       value={id:`project-open-${fresh}`,projectId:'p',nativeRef:savedRef,mcpIds:[],assistantConfiguration:null,state:'idle'};id=value.id;
       const {createSessionExecutionService}=require('../src/application/session-execution-service.ts');
-      service=createSessionExecutionService({sessions:{get:()=>value,updateRuntime:(_,patch)=>(value={...value,...patch}),setNativeRefIfAbsent:(_,ref)=>(value={...value,nativeRef:value.nativeRef??ref})},projects:{get:()=>({status:'active',rootPath:f.a})},catalog:{},runtime});
+      service=createSessionExecutionService({sessions:{get:()=>value,updateRuntime:(_,patch)=>(value={...value,...patch}),setNativeRefIfAbsent:(_,ref)=>(value={...value,nativeRef:value.nativeRef??ref})},projects:{get:()=>({id:'p',name:'Project',status:'active',rootPath:f.a})},catalog:{getAgent:()=>({id:'agent_default',name:'Default',status:'active',scope:'builtin',promptMode:'default',basePrompt:'',workspaceContent:[],projectContents:[]})},runtime});
       let key=0;open=()=>service.open(id,'open-'+(++key));close=()=>service.close(id);readValue=()=>value;
     }else{
       const w=await f.service.save(null,{name:'W',projects:[{rootPath:f.a}]},'w');
@@ -52,7 +53,21 @@ for(const scope of ['project','workspace'])for(const fresh of [false,true])test(
     const preserved=fs.readFileSync(ref.sessionFile),changes=()=>h.manager.getEntries().filter(e=>e.type==='model_change').length;
     let count=changes();
     for(const defaultId of ['default','missing','chosen']){settings(defaultId);assert.equal((await open()).status,'ready');assert.equal(h.session.model.id,'chosen');assert.equal(h.session.thinkingLevel,'high');assert.equal(changes(),count);}
-    await close();settings('missing');assert.equal((await open()).status,'ready');h=runtime.getHandle(id);
+    await close();settings('missing');
+    const originalFile=fs.statSync(ref.sessionFile,{bigint:true});
+    assert.equal((await open()).status,'ready');h=runtime.getHandle(id);
+    const reopenedFile=fs.statSync(ref.sessionFile,{bigint:true});
+    assert.equal(reopenedFile.ino,originalFile.ino);
+    assert.equal(reopenedFile.mtimeNs,originalFile.mtimeNs);
+    if(!fresh){
+      const readMessages=scope==='project'?()=>service.messages(id):()=>service.messages(readValue().workspaceId,id);
+      const changed=preserved.toString().replace('history stays intact','history stays edited');
+      assert.equal(Buffer.byteLength(changed),preserved.length);
+      fs.writeFileSync(ref.sessionFile,changed);
+      try { await assert.rejects(readMessages(),{code:'REQUEST_UNKNOWN'}); }
+      finally { fs.writeFileSync(ref.sessionFile,preserved); }
+      assert.ok((await readMessages()).entries.length);
+    }
     assert.equal(h.session.model.id,'chosen');assert.equal(h.session.thinkingLevel,'high');assert.equal(h.manager.getSessionId(),ref.sessionId);assert.equal(h.manager.getSessionFile(),ref.sessionFile);
     assert.deepEqual(fs.readFileSync(ref.sessionFile),preserved);
     // A valid default cannot silently replace a filtered or removed current model.

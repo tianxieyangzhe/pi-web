@@ -3,12 +3,29 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { Session } from "../../domain/models";
 
+// Next compiles each dynamic route separately. OPTIONS warms it without opening a session.
+let requestedRouteWarmup = false;
+function warmProjectRoutes(sessionsByProject: Record<string, Session[]>) {
+  if (requestedRouteWarmup) return;
+  const entry = Object.entries(sessionsByProject).find(([, sessions]) => sessions.length > 0);
+  if (!entry) return;
+  requestedRouteWarmup = true;
+  const [projectId, sessions] = entry;
+  const base = `/api/projects/${encodeURIComponent(projectId)}/sessions/${encodeURIComponent(sessions[0].id)}`;
+  for (const url of [`${base}/runtime/open`, `${base}/events`, `${base}/assistant`, '/api/tools']) {
+    void fetch(url, { method: 'OPTIONS', credentials: 'omit', redirect: 'error' }).catch(() => {});
+  }
+}
+
 export function useProjectSessionNavigation(restoredProjectId?: string, visible = true) {
   const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     if (restoredProjectId) setExpandedProjectIds(current => new Set(current).add(restoredProjectId));
   }, [restoredProjectId]);
   const [sessionsByProject, setSessionsByProject] = useState<Record<string, Session[]>>({});
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'development') warmProjectRoutes(sessionsByProject);
+  }, [sessionsByProject]);
   const [loadingProjectIds, setLoadingProjectIds] = useState<Set<string>>(() => new Set());
   const [errorsByProject, setErrorsByProject] = useState<Record<string, string>>({});
   const loadedProjectIds = useRef(new Set<string>());

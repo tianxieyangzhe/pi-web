@@ -12,6 +12,11 @@ const tick=()=>new Promise(setImmediate);
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
 async function setup(t,mode,prepareTools){
  const f=fixture({prepareTools});
+ function watch(events,id,lease){
+  const changes=[];
+  t.after(events.subscribe(id,lease,frame=>{if(frame.event==='message'&&frame.data.type==='model_changed')changes.push(frame.data);},()=>{}));
+  return changes;
+ }
  let release;const model={provider:'fixture',modelId:'fixture'};
  const view={current:{...model,available:true},models:[],defaults:{},sources:{},canSwitch:true};
  Object.assign(f.runtime,{models:async()=>view,switchModel:async()=>{},inspect:async()=>({canCompact:true,canClear:true,compactionState:'idle',sessionState:'idle'}),clearContext:async()=>{}});
@@ -22,7 +27,7 @@ async function setup(t,mode,prepareTools){
   const w=await f.service.save(null,{name:'W',projects:[{rootPath:f.a}]},'w');
   const s=f.service.createSession(w.id,{},'s'),opened=await f.service.open(w.id,s.id);
   t.after(async()=>{release?.resolve();await tick();await f.service.deleteSession(w.id,s.id);f.close();});
-  return {accept:(body,key)=>Promise.resolve().then(()=>f.service.accept(w.id,s.id,body,key,opened.leaseId)),model:()=>f.service.switchModel(w.id,s.id,model,'model',opened.leaseId),clear:()=>f.service.clearContext(w.id,s.id,'clear',opened.leaseId),fail,sends:()=>sendCount};
+  return {changes:watch(f.service.events,s.id,opened.leaseId),accept:(body,key)=>Promise.resolve().then(()=>f.service.accept(w.id,s.id,body,key,opened.leaseId)),model:()=>f.service.switchModel(w.id,s.id,model,'model',opened.leaseId),clear:()=>f.service.clearContext(w.id,s.id,'clear',opened.leaseId),fail,sends:()=>sendCount};
  }
  const projects=createProjectRepository(f.db),sessions=createSessionRepository(f.db);
  const p=projects.create({name:'P',description:null,kind:'code',rootPath:f.a,status:'active'});
@@ -35,11 +40,19 @@ async function setup(t,mode,prepareTools){
  const tools=createSessionToolsService({sessions,projects,runtime:f.runtime,execution,catalog,assertWritable(){},present:x=>x,prepareTools});
  const context=createNativeContextService({sessions,projects,runtime:f.runtime,assertWritable(){},assertLease:execution.assertLease});
  t.after(async()=>{release?.resolve();await tick();await execution.deleteSession(p.id,s.id);f.close();});
- return {accept:(body,key)=>Promise.resolve().then(()=>tools.accept(p.id,s.id,body,key,opened.leaseId)),model:()=>tools.switchModel(p.id,s.id,model,'model',opened.leaseId),clear:()=>context.clear(p.id,s.id,'clear',opened.leaseId),fail,sends:()=>sendCount};
+ return {changes:watch(execution.events,s.id,opened.leaseId),accept:(body,key)=>Promise.resolve().then(()=>tools.accept(p.id,s.id,body,key,opened.leaseId)),model:()=>tools.switchModel(p.id,s.id,model,'model',opened.leaseId),clear:()=>context.clear(p.id,s.id,'clear',opened.leaseId),fail,sends:()=>sendCount};
 }
 const body={content:'important input',toolOptions:{enabledTools:['read'],decisionEnabled:false}};
 const tools={enabledTools:['read'],decisionEnabled:false};
 for(const mode of ['project','workspace']){
+ test(`${mode} model change reaches the subscription before any prompt and replay stays silent`,async t=>{
+  const f=await setup(t,mode,async()=>tools);
+  await f.model();
+  assert.deepEqual(f.changes.map(event=>event.payload),[{type:'model_changed'}]);
+  await f.model();
+  assert.equal(f.changes.length,1);
+  assert.equal(f.sends(),0);
+ });
  test(`${mode} message acceptance waits for preparation and excludes other writes`,{timeout:5000},async t=>{
   const gate=deferred(),entered=deferred();let preparations=0;
   const f=await setup(t,mode,async()=>{preparations++;entered.resolve();await gate.promise;return tools;});
@@ -49,6 +62,7 @@ for(const mode of ['project','workspace']){
   await assert.rejects(f.accept({...body,content:'other'},'same'),e=>e.code==='IDEMPOTENCY_CONFLICT');
   await assert.rejects(f.accept(body,'different'),e=>e.code==='SESSION_BUSY');
   await assert.rejects(Promise.resolve().then(()=>f.model()),e=>e.code==='SESSION_BUSY');
+  assert.equal(f.changes.length,0);
   await assert.rejects(Promise.resolve().then(()=>f.clear()),e=>e.code==='SESSION_BUSY');
   gate.resolve();const [a,b]=await Promise.all([first,duplicate]);assert.equal(a.accepted,true);assert.deepEqual(a,b);
   await tick();assert.equal(preparations,1);assert.equal(f.sends(),1);

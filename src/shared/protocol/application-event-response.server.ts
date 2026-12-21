@@ -20,10 +20,10 @@ export function applicationEventResponse(request: Request, resolve: (resource: s
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       finish = () => { try { controller.close(); } catch { /* Already closed. */ } };
-      const send = (event: string, data: unknown) => {
+      const send = (event: string, json: string) => {
         if (ended) return;
         if ((controller.desiredSize ?? 0) < -64) { abort(); return; }
-        try { controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } catch { abort(); }
+        try { controller.enqueue(encoder.encode(`event: ${event}\ndata: ${json}\n\n`)); } catch { abort(); }
       };
       let reading = false;
       const flush = async () => {
@@ -37,9 +37,12 @@ export function applicationEventResponse(request: Request, resolve: (resource: s
               if(ended)break;
               try {
                 const data = await subscription.read(), encoded=JSON.stringify(data);
-                if(lastSent.get(subscription.resource)!==encoded){lastSent.set(subscription.resource,encoded);send('snapshot', { resource: subscription.resource, data });}
+                if (lastSent.get(subscription.resource) !== encoded) {
+                  lastSent.set(subscription.resource, encoded);
+                  send('snapshot', `{"resource":${JSON.stringify(subscription.resource)},"data":${encoded}}`);
+                }
               }
-              catch (error) { lastSent.delete(subscription.resource);send('resource_error', { resource: subscription.resource, error: { code: error instanceof DomainError ? error.code : 'READ_FAILED', message: error instanceof DomainError ? error.message : '无法同步资源' } }); }
+              catch (error) { lastSent.delete(subscription.resource);send('resource_error', JSON.stringify({ resource: subscription.resource, error: { code: error instanceof DomainError ? error.code : 'READ_FAILED', message: error instanceof DomainError ? error.message : '无法同步资源' } })); }
               // Large histories must not monopolize the loop across resources or batches.
               await new Promise<void>(resolve => setImmediate(resolve));
             }

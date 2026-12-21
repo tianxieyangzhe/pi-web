@@ -21,8 +21,9 @@ async function fixture(){
  modelRuntime.registerProvider('controlled',{baseUrl:'http://localhost',apiKey:'fake',api:'openai-completions',models:['bad','good'].map(id=>({id,name:id,reasoning:false,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:128000,maxTokens:1000}))});
  let available=true,blockedModel=null,streamCalls=0,errorText='API error (404): no route available for the requested model';
  const runtime=new PiSessionRuntime(async()=>({runtime:modelRuntime,defaults:{provider:'controlled',modelId:'bad'},models:available?modelRuntime.getModels().filter(model=>model.id!==blockedModel):[],configuration:{models:'native',settings:'native'}}));
- const projects={get:()=>({id:'p',name:'Project',status:'active',rootPath:root})},execution=createSessionExecutionService({sessions,projects,catalog:{getAgent:()=>null},runtime});
- const tools=createSessionToolsService({sessions,projects,runtime,execution,prepareTools:prepareToolRun,assertWritable(){},present:value=>value,catalog:{}});
+ const catalog={getAgent:()=>({id:'agent_default',name:'Default',status:'active',scope:'builtin',promptMode:'default',basePrompt:'',workspaceContent:[],projectContents:[]})};
+ const projects={get:()=>({id:'p',name:'Project',status:'active',rootPath:root})},execution=createSessionExecutionService({sessions,projects,catalog,runtime});
+ const tools=createSessionToolsService({sessions,projects,runtime,execution,prepareTools:prepareToolRun,assertWritable(){},present:value=>value,catalog});
  const opened=await tools.open('p','s','open'),lease=opened.leaseId;
  runtime.getHandle('s').session.agent.streamFunction=(model)=>{
   streamCalls++;const stream=ai.createAssistantMessageEventStream(),message={role:'assistant',content:errorText?[]:[{type:'text',text:'ok'}],api:model.api,provider:model.provider,model:model.id,usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}},stopReason:errorText?'error':'stop',errorMessage:errorText||undefined,timestamp:Date.now()};
@@ -35,19 +36,25 @@ test('message and model APIs settle a real controlled Pi provider rejection and 
  const f=await fixture();
  try{
   const before=fs.readFileSync(f.ref.sessionFile,'utf8'),body={content:'Original message'};
-  const accepted=f.tools.accept('p','s',body,'bad-request',f.lease),record=await f.settled(accepted.operationId);
+  const accepted=await f.tools.accept('p','s',body,'bad-request',f.lease),record=await f.settled(accepted.operationId);
   assert.equal(f.sessions.get('s').state,'idle');assert.equal(f.streamCalls,1);
   const history=fs.readFileSync(f.ref.sessionFile,'utf8');assert(history.startsWith(before));assert(history.includes('no route available for the requested model'));
-  assert.equal((await f.tools.accept('p','s',body,'bad-request',f.lease)).accepted,true);assert.equal(f.streamCalls,1);
+  assert.throws(()=>f.tools.accept('p','s',body,'bad-request',f.lease),{code:'MODEL_REQUEST_FAILED'});assert.equal(f.streamCalls,1);
   assert.equal((await f.tools.models('p','s',f.lease)).canSwitch,true);
+  const changes=[];
+  const unsubscribe=f.execution.events.subscribe('s',f.lease,frame=>{
+   if(frame.data.type==='model_changed')changes.push(sessionLocks.has('s'));
+  },()=>{});
   const switched=await f.tools.switchModel('p','s',{provider:'controlled',modelId:'good'},'change',f.lease);
   assert.equal(switched.current.modelId,'good');assert.equal(switched.canSwitch,true);assert.equal(switched.unavailableReason,null);
   const repeated=await f.tools.switchModel('p','s',{provider:'controlled',modelId:'good'},'change',f.lease);
   assert.equal(repeated.canSwitch,true);assert.equal(repeated.current.modelId,'good');
   const thinking=await f.tools.switchModel('p','s',{provider:'controlled',modelId:'good',thinkingLevel:'off'},'thinking',f.lease);
+  assert.deepEqual(changes,[false,false]); // One unlocked notification per distinct request.
   assert.equal(thinking.canSwitch,true);assert.equal(thinking.thinkingLevel,'off');assert.equal(thinking.current.modelId,'good');
   assert.equal((await f.tools.models('p','s',f.lease)).current.modelId,'good');assert.deepEqual(f.sessions.get('s').nativeRef,f.ref);assert(fs.readFileSync(f.ref.sessionFile,'utf8').startsWith(history));
-  f.setError('');const next=f.tools.accept('p','s',{content:'New user intent'},'new-request',f.lease);assert.equal((await f.settled(next.operationId)).state,'idle');assert.equal(f.streamCalls,2);
+  f.setError('');const next=await f.tools.accept('p','s',{content:'New user intent'},'new-request',f.lease);assert.equal((await f.settled(next.operationId)).state,'idle');assert.equal(f.streamCalls,2);
+  unsubscribe();
  }finally{await f.close();}
 });
 test('message and restore APIs classify definite preflight model failure without inventing pending requests',async()=>{
@@ -94,7 +101,7 @@ test('project message acceptance validates tool configuration before acceptance 
   f.setError('');
   const before = fs.readFileSync(f.ref.sessionFile, 'utf8');
   const request = { content: 'Use selected tools', toolOptions: { enabledTools: ['bash'], decisionEnabled: true } };
-  await assert.rejects(f.tools.accept('p', 's', request, 'tool-selection', f.lease), { code: 'TOOL_CONFIGURATION_CONFLICT' });
+  await assert.rejects(f.tools.accept('p', 's', request, 'invalid-selection', f.lease), { code: 'TOOL_CONFIGURATION_CONFLICT' });
   assert.equal(f.streamCalls, 0);
   assert.equal(fs.readFileSync(f.ref.sessionFile, 'utf8'), before);
   const selected = { ...request, toolOptions: { enabledTools: ['write', 'read', 'write'], decisionEnabled: true } };

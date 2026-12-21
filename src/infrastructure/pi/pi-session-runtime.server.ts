@@ -20,7 +20,8 @@ import type {
 import { closeSync, existsSync, mkdirSync, openSync, rmdirSync, statSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { readNativeFile, readTreeFile, snapshotTree } from "./session-tree.server";
+import { readNativeFile, readTreeFile, rereadNativeFile } from "./session-tree.server";
+import { isDeepStrictEqual } from 'node:util';
 import { safeToolTarget } from "./tool-target";
 import {
   createAgentSession,
@@ -28,12 +29,12 @@ import {
   DefaultResourceLoader,
   getAgentDir,
   SessionManager,
-  SettingsManager,
   findCutPoint,
 } from "@earendil-works/pi-coding-agent";
 import type { AgentSession as PiAgentSession, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { PiRuntimePort, SessionRuntimeInput } from "@/application/ports/pi-runtime";
 import { loadModelConfiguration, resolveConfiguredModel, resolveSessionModel } from "./model-config.server";
+import { createSessionNetwork } from './session-network.server';
 import { branchEntries, fileDigest, persistManager, prepareFork, renderSessionExport } from "./session-artifacts.server";
 
 import {canonical,hash} from "@/domain/project-operations";
@@ -53,6 +54,7 @@ import { sessionFilesRoot, sessionFileDirectory, sessionAttachmentReadPolicy } f
 import { defaultTools, documentTools } from '@/domain/tool-options';
 
 type Handle = {
+  network: ReturnType<typeof createSessionNetwork>;
   deleting?: boolean;
   acceptingSteer?: boolean;
   discardedSteering?: number;
@@ -242,6 +244,7 @@ export function createPiEventMapper(showActionSummary: boolean, workingDirectory
 export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
   constructor(private readonly modelSource: () => Promise<Awaited<ReturnType<typeof loadModelConfiguration>> & { model?: import("@earendil-works/pi-ai").Model<import("@earendil-works/pi-ai").Api> }> = loadModelConfiguration, private readonly toolSearchDependencies: ToolSearchDependencies = {}, private readonly contextFilesSource:(id:string)=>ContextSnapshot = ()=>({documents:[]})) {}
   private readonly handles = new Map<string, Handle>();
+  private readonly restoredTrees = new WeakMap<Handle, ReturnType<typeof readNativeFile>>();
   private readonly previews = new Map<string, { fingerprint: string; value: SessionPreview }>();
 
   setAssistant(handle:object,assistant:SessionRuntimeInput["session"]["assistantConfiguration"],context?:SessionRuntimeInput['assistantContext']){const h=handle as Handle;if(JSON.stringify(h.input.session.assistantConfiguration)!==JSON.stringify(assistant)||h.input.assistantContext?.key!==context?.key){h.input.session.assistantConfiguration=assistant;h.input.assistantContext=context;h.promptDirty=true;}}
@@ -289,13 +292,21 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     if (thinking && thinkingLevel === undefined) throw new DomainError('SESSION_TREE_READ_FAILED', '原生会话的思考等级无法恢复', 500, true);
     const model = input.selectedModel ? await resolveConfiguredModel(configuration,input.selectedModel) : await resolveSessionModel(configuration,selected&&'provider' in selected?{provider:selected.provider,modelId:selected.modelId}:configuration.model?{provider:configuration.model.provider,modelId:configuration.model.id}:undefined);
     let currentConfiguration=configuration;
-    const modelRuntime=new Proxy(configuration.runtime,{get(_target,property){const value=Reflect.get(currentConfiguration.runtime,property,currentConfiguration.runtime);return typeof value==='function'?value.bind(currentConfiguration.runtime):value;}});
+    const network = createSessionNetwork(configuration.sessionNetwork);
+    const modelRuntime = new Proxy(configuration.runtime, {
+      get(_target, property) {
+        const runtime = currentConfiguration.runtime;
+        if (property === 'streamSimple') return network.stream.bind(network, runtime);
+        const value = Reflect.get(runtime, property, runtime);
+        return typeof value === 'function' ? value.bind(runtime) : value;
+      },
+    });
     const result = await createPersistentAgentSession({
       cwd: input.workingDirectory,
       sessionManager: manager,
       modelRuntime,
       resourceLoader: loader,
-      settingsManager: SettingsManager.inMemory(),
+      settingsManager: network.settingsManager,
       thinkingLevel,
       model,
       tools: [...defaultTools, ...toolSearchNames, ...documentTools],
@@ -306,6 +317,7 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     if(effective?.provider!==model.provider||effective?.modelId!==model.id)await result.session.setModel(model);
     return {
       session: result.session,
+      network,
       referenceScope,
       searchScope,
       toolSearchScope,
@@ -364,7 +376,13 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     const manager = SessionManager.open(sessionFile, undefined, input.workingDirectory);
     if(manager.getSessionId()!==reference?.sessionId||manager.getHeader()?.cwd!==input.workingDirectory)throw new DomainError("NO_NATIVE_REF","Pi 原生历史归属不一致",409,true);
     const handle = await this.create(input, manager);
-    persistManager(manager);
+    const unchanged = isDeepStrictEqual([manager.getHeader(), ...manager.getEntries()], verified.entries);
+    if (unchanged && rereadNativeFile(sessionFile, input.workingDirectory, reference.sessionId, verified) === verified) {
+      this.restoredTrees.set(handle, verified);
+      setTimeout(() => this.restoredTrees.delete(handle), 2000).unref();
+    } else {
+      persistManager(manager);
+    }
     this.handles.set(input.session.id, handle);
     return handle;
   }
@@ -503,7 +521,7 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
 
   async readTree(input: SessionRuntimeInput) {
     const live = this.handles.get(input.session.id);
-    if (live) {this.snapshot(input);return structuredClone(snapshotTree(live.manager));}
+    if (live) return this.snapshot(input).tree;
     const ref = input.session.nativeRef;
     if (typeof ref?.sessionFile !== "string" || typeof ref.sessionId !== "string") throw new DomainError("NO_NATIVE_REF", "Pi 原生历史缺失", 409, true);
     return readTreeFile(ref.sessionFile, input.workingDirectory, ref.sessionId);
@@ -533,19 +551,26 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     const handle = this.handles.get(input.session.id);
     const ref = input.session.nativeRef;
     if (!ref || typeof ref.sessionFile !== 'string' || typeof ref.sessionId !== 'string') throw new DomainError('NO_NATIVE_REF', '会话没有可读取的原生历史', 409, true);
-    const native = readNativeFile(ref.sessionFile, input.workingDirectory, ref.sessionId);
+    const restored = handle && this.restoredTrees.get(handle);
+    if (handle && restored) this.restoredTrees.delete(handle);
+    const native = restored
+      ? rereadNativeFile(ref.sessionFile, input.workingDirectory, ref.sessionId, restored)
+      : readNativeFile(ref.sessionFile, input.workingDirectory, ref.sessionId);
     if (!native.endsWithNewline) throw new DomainError('SESSION_TREE_READ_FAILED', '原生历史末尾不完整', 500, true);
-    const entries = handle ? structuredClone(handle.manager.getEntries()) : native.entries.slice(1) as SessionEntry[];
+    const entries = native.entries.slice(1) as SessionEntry[];
     if (handle) {
-      // Pi persists JSON: omitted optional fields and undefined array items must
-      // compare the same way as their serialized representation on disk.
-      const persisted = JSON.parse(JSON.stringify({ header: handle.manager.getHeader(), entries }));
-      if (canonical(persisted) !== canonical({ header: native.header, entries: native.entries.slice(1) })) {
+      // Only normalize entries with in-memory differences such as undefined fields.
+      const live = [handle.manager.getHeader(), ...handle.manager.getEntries()];
+      if (live.length !== native.entries.length || live.some((item, index) => {
+        const stored = native.entries[index];
+        return !item || (!isDeepStrictEqual(item, stored) && !isDeepStrictEqual(JSON.parse(JSON.stringify(item)), stored));
+      })) {
         throw new DomainError('REQUEST_UNKNOWN', '内存树与原生文件不一致，不能生成快照', 409, true);
       }
     }
     const leaf = handle ? handle.manager.getLeafId() : entries.at(-1)?.id ?? null;
-    return { header: structuredClone(handle?.manager.getHeader() ?? native.header), entries, leaf, sessionFile: ref.sessionFile, cwd: input.workingDirectory };
+    if (leaf !== null && !entries.some(entry => entry.id === leaf)) throw new DomainError('SESSION_TREE_READ_FAILED', '原生会话活动叶子无效', 500, true);
+    return { header: native.header, entries, leaf, tree: { ...native.tree, activeLeafId: leaf }, sessionFile: ref.sessionFile, cwd: input.workingDirectory };
   }
 
 
@@ -723,7 +748,7 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     piHandle.acceptingSteer=false;
     await Promise.allSettled([...(piHandle.steeringWrites??[])]);
     piHandle.session.clearQueue();
-    try { piHandle.session.dispose(); }
+    try { piHandle.session.dispose(); await piHandle.network?.close(); }
     catch(error) { piHandle.deleting=false;throw error; }
     for (const [sessionId, value] of this.handles) {
       if (value === piHandle) this.handles.delete(sessionId);
@@ -741,6 +766,7 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     if (handle) {
       if(!handle.session.isIdle)throw new DomainError("SESSION_BUSY","当前 Pi 正在运行，不能替换配置",409,true);
       handle.session.dispose();
+      void handle.network?.close();
       this.handles.delete(sessionId);
     }
     return undefined;
