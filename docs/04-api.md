@@ -47,6 +47,7 @@
 | 方法与路径 | 输入与返回 |
 | --- | --- |
 | `OPTIONS S/runtime/open`、`OPTIONS S/events`、`OPTIONS S/assistant`、`OPTIONS /tools` | 开发环境项目导航使用 Next.js 自动提供的方法探测。取列表中一个项目会话的路径，无正文、无凭证、无幂等键，204 和 Allow，无业务数据。失败忽略。不执行打开、订阅或助手操作，不写会话、不获取租约、不调用 Pi。 |
+| `OPTIONS W` | 开发环境首次收到工作区目录后，取一个已列出的工作区路径，使用 Next.js 自动提供的 204 和 Allow 预热工作区共用路由。无正文、无凭证、无幂等键，不读取工作区业务详情、不打开会话、不获取租约、不调用 Pi。失败忽略。 |
 | `POST S/runtime/open` | 空正文，独立项目要求幂等键。返回租约及可用状态 |
 | `GET S/events?leaseId=…` | SSE，就绪、心跳、活动、队列和执行事件 |
 | `POST S/runtime/pong`、`POST S/runtime/close` | 分别传 `connectionId,challenge` 或 `leaseId`，成功 204 |

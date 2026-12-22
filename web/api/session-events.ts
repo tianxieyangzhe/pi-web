@@ -1,4 +1,4 @@
-import { requireConnectionRefresh } from "./connection-state";
+import { connectionRefreshRequired, requireConnectionRefresh } from "./connection-state";
 import { randomUUID } from "./random-uuid";
 import type { PiStreamEvent } from "../domain/models";
 
@@ -21,7 +21,8 @@ export function subscribeSession(base: string, options: { onReady: (lease: Sessi
   const fail = (error: Error, version: number) => {
     if (disposed || version !== generation) return;
     if (document.hidden) { pause(); return; }
-    ++generation; release(); options.onDisconnect?.(); options.onError(error);
+    ++generation; release(); options.onDisconnect?.();
+    if (!connectionRefreshRequired()) options.onError(error);
     reconnect = setTimeout(() => { void connect(); }, 2000);
   };
   const pause = () => {

@@ -96,6 +96,16 @@ export function Workspace() {
   const loadWorkspaces=useCallback(async()=>{try{setWorkspaces(await workspaceApi.list());setWorkspaceError('');}catch(cause){setWorkspaceError(cause instanceof Error?cause.message:'无法加载工作区');}},[]);
   const loadSessions=useCallback(async(id:string)=>{const version=(sessionLoadVersions.current.get(id)??0)+1;sessionLoadVersions.current.set(id,version);const sessions=await workspaceApi.sessions(id);if(sessionLoadVersions.current.get(id)===version)setWorkspaceSessions(current=>({...current,[id]:sessions}));},[]);
   useEffect(()=>{setWorkspaces(state.workspaces);},[state.workspaces]);
+  const warmedWorkspaceRoute = useRef(false);
+  const firstWorkspaceId = workspaces[0]?.id;
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'development' || !firstWorkspaceId || warmedWorkspaceRoute.current) return;
+    warmedWorkspaceRoute.current = true;
+    // All workspace endpoints share the same Next.js catch-all route.
+    void fetch(`/api/workspaces/${encodeURIComponent(firstWorkspaceId)}`, {
+      method: 'OPTIONS', credentials: 'omit', redirect: 'error',
+    }).catch(() => {});
+  }, [firstWorkspaceId]);
   const workspace=selection?.kind==='workspace'?workspaces.find(item=>item.id===selection.workspaceId):undefined;
   const selectedWorkspaceId=workspace?.id;
   const updateWorkspaceSessions = useCallback((id: string, sessions: WorkspaceSessionDTO[]) => {

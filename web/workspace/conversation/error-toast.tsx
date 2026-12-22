@@ -1,12 +1,16 @@
-import {Button} from '../../components/button';
-import { useEffect, useRef, useState } from "react";
+import { connectionRefreshRequired, subscribeConnectionRefresh } from '../../api/connection-state';
+import { Button } from '../../components/button';
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 type Props = { message?: string | null; onDismiss?: () => void; onRetry?: () => void };
 
+const serverSnapshot = () => false;
+
 export function ErrorToast(props: Props) {
-  return props.message ? <ErrorBubble key={props.message} {...props} message={props.message} /> : null;
+  const blocked = useSyncExternalStore(subscribeConnectionRefresh, connectionRefreshRequired, serverSnapshot);
+  return !blocked && props.message ? <ErrorBubble key={props.message} {...props} message={props.message} /> : null;
 }
 
 function ErrorBubble({ message, onDismiss, onRetry }: Props & { message: string }) {

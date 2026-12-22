@@ -44,8 +44,7 @@ function scheduleConnection(refresh = false) {
       if (document.hidden) { visibilityChanged(); return; }
       requireConnectionRefresh();
       latest.clear();
-      for (const listeners of resources.values()) for (const listener of listeners) listener.error('服务端推送已断开，正在重新连接');
-      // Native EventSource reconnects and receives fresh snapshots; never poll GETs.
+      // The refresh gate presents this disconnect. Resource errors are handled separately.
     };
   }, 0);
 }
