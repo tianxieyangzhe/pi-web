@@ -4,7 +4,7 @@ import { createServerWebSearchScope, assertServerWebSearch } from "./server-web-
 import { createPersistentAgentSession } from "./create-session.server";
 import { subscribeNativeSession } from "./native-session-events.server";
 import {requestScopeInstructions} from "@/domain/execution-operation";
-import { appendMessageReferences } from "./message-references.server";
+import { appendMessageReferences, validateSessionImage } from "./message-references.server";
 import { sessionContextFiles } from "@/infrastructure/references/session-context-files.server";
 type ContextSnapshot = { documents:Array<{path:string;content:string}> };
 import { createMessageReferenceScope } from "./message-reference-scope.server";
@@ -17,7 +17,7 @@ import type {
   JsonObject,
   Session,
 } from "@/domain/models";
-import { closeSync, existsSync, mkdirSync, openSync, rmdirSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, rmSync, rmdirSync, statSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { readNativeFile, readTreeFile, rereadNativeFile } from "./session-tree.server";
@@ -35,7 +35,7 @@ import type { AgentSession as PiAgentSession, SessionEntry } from "@earendil-wor
 import type { PiRuntimePort, SessionRuntimeInput } from "@/application/ports/pi-runtime";
 import { loadModelConfiguration, resolveConfiguredModel, resolveSessionModel } from "./model-config.server";
 import { createSessionNetwork } from './session-network.server';
-import { branchEntries, fileDigest, persistManager, prepareFork, renderSessionExport } from "./session-artifacts.server";
+import { branchEntries, branchImageReferences, fileDigest, persistManager, prepareFork, renderSessionExport } from "./session-artifacts.server";
 
 import {canonical,hash} from "@/domain/project-operations";
 import { DomainError } from "@/domain/errors";
@@ -44,19 +44,24 @@ import { getSupportedThinkingLevels } from '@earendil-works/pi-ai';
 import { sessionThinkingLevels, type SessionThinkingLevel, type SessionModelSelection } from '@/domain/session-tools';
 import { emptyInspection, type NativeContextContent, type NativeContextInspection } from "@/domain/native-context";
 import {projectTranscriptEntries} from "./transcript-projection";
+import { isImageTool, type ActiveImage } from '@/domain/conversation-images';
+import { imageModelFor, registerConversationImageTools, type ImageDispatchState } from './conversation-image-tools.server';
 import { registerDocumentTools } from './document-tools.server';
 import { registerGuestBash } from './guest-bash.server';
 import { registerNativeFileTools } from './native-file-tools.server';
 import type { ToolRun } from '@/application/tool-catalog-service';
 import type { CheckPath } from '@/application/ports/path-decision';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
-import { sessionFilesRoot, sessionFileDirectory, sessionAttachmentReadPolicy } from '@/infrastructure/references/session-files.server';
+import { copySessionOriginals, sessionFilesRoot, sessionFileDirectory, sessionAttachmentReadPolicy } from '@/infrastructure/references/session-files.server';
 import { defaultTools, documentTools } from '@/domain/tool-options';
 
 type Handle = {
   network: ReturnType<typeof createSessionNetwork>;
   deleting?: boolean;
   acceptingSteer?: boolean;
+  imageLocked?: boolean;
+  activeImages: Map<string, ActiveImage>;
+  imageDispatch?: ImageDispatchState;
   discardedSteering?: number;
   steeringWrites?: Set<Promise<unknown>>;
   session: PiAgentSession;
@@ -242,7 +247,7 @@ export function createPiEventMapper(showActionSummary: boolean, workingDirectory
 }
 
 export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
-  constructor(private readonly modelSource: () => Promise<Awaited<ReturnType<typeof loadModelConfiguration>> & { model?: import("@earendil-works/pi-ai").Model<import("@earendil-works/pi-ai").Api> }> = loadModelConfiguration, private readonly toolSearchDependencies: ToolSearchDependencies = {}, private readonly contextFilesSource:(id:string)=>ContextSnapshot = ()=>({documents:[]})) {}
+  constructor(private readonly modelSource: () => Promise<Awaited<ReturnType<typeof loadModelConfiguration>> & { model?: import("@earendil-works/pi-ai").Model<import("@earendil-works/pi-ai").Api> }> = loadModelConfiguration, private readonly toolSearchDependencies: ToolSearchDependencies = {}, private readonly contextFilesSource:(id:string)=>ContextSnapshot = ()=>({documents:[]}), private readonly attachmentRoot = sessionFilesRoot) {}
   private readonly handles = new Map<string, Handle>();
   private readonly restoredTrees = new WeakMap<Handle, ReturnType<typeof readNativeFile>>();
   private readonly previews = new Map<string, { fingerprint: string; value: SessionPreview }>();
@@ -257,6 +262,14 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     const searchScope = createServerWebSearchScope();
     const toolSearchScope = createToolSearchScope(this.toolSearchDependencies);
     let extension: ExtensionAPI;
+    const nativeBash = () => {
+      const cwd = input.workingDirectory;
+      if (input.callerContext || !input.allowProjectWrite) return createBashToolDefinition(cwd);
+      const tool = createBashToolDefinition(cwd, {
+        spawnHook: state => ({ ...state, env: { ...state.env, PI_SESSION_IMAGE_DIR: sessionFileDirectory(manager.getSessionId(), this.attachmentRoot) } }),
+      });
+      return { ...tool, description: `${tool.description} 用户明确要求将会话原图保存到当前项目时，可从环境变量 PI_SESSION_IMAGE_DIR 指定的目录加上原图引用读取原件，然后复制到用户指定的项目路径。除非用户明确要求覆盖，否则保留已有目标文件。` };
+    };
     let activeCheck: CheckPath | undefined, activeWrite: CheckPath | undefined, activeBash = false;
     const configureTools = (tools?: { checkPath?: CheckPath; checkWritePath?: CheckPath; guestBash?: boolean }) => {
       if (activeCheck === tools?.checkPath && activeWrite === tools?.checkWritePath && activeBash === Boolean(tools?.guestBash)) return;
@@ -265,8 +278,18 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
       registerNativeFileTools(extension, input.workingDirectory, tools?.checkPath, tools?.checkWritePath);
       registerDocumentTools(extension, input.workingDirectory, sessionFilesRoot, tools?.checkPath, tools?.checkWritePath, tools?.checkWritePath ? sessionFileDirectory(manager.getSessionId()) : undefined);
       if (tools?.guestBash && tools.checkPath) registerGuestBash(extension, input.workingDirectory, tools.checkPath);
-      else if (restoreNativeBash) extension.registerTool(createBashToolDefinition(input.workingDirectory));
+      else if (restoreNativeBash) extension.registerTool(nativeBash());
     };
+    let currentConfiguration = await this.configuredModel();
+    const network = createSessionNetwork(currentConfiguration.sessionNetwork);
+    let handle: Handle;
+    const registerImages = (pi: ExtensionAPI) => registerConversationImageTools(pi, () => currentConfiguration, manager.getSessionId(), this.attachmentRoot, network.fetch, () => handle.imageDispatch, (callId, details) => {
+      if (details) handle.activeImages.set(callId, details);
+      else handle.activeImages.delete(callId);
+      if (!details || handle.imageLocked) return;
+      handle.imageLocked = true;
+      handle.discardedSteering = (handle.discardedSteering ?? 0) + handle.session.clearQueue().steering.length;
+    });
     const loader = loaderFor(input, referenceScope, searchScope, toolSearchScope, pi => {
       extension = pi;
       pi.on('before_provider_request', (event, ctx) => {
@@ -280,19 +303,21 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
       });
       pi.on('context_with_system',event=>({messages:projectAssistantMessages(event.messages,input.session.assistantConfiguration,input.assistantContext?.prompt??input.workspace?.prompt??'',promptBehavior(input))}));
       registerDocumentTools(pi, input.workingDirectory, sessionFilesRoot);
+      if (!input.callerContext) {
+        registerImages(pi);
+        if (input.nativeCodingTools && input.allowProjectWrite) pi.registerTool(nativeBash());
+      }
     });
     let context = this.contextFilesSource(input.session.id);
     loader.getAgentsFiles = () => ({agentsFiles:context.documents});
     await loader.reload();
-    const configuration = await this.configuredModel();
+    const configuration = currentConfiguration;
     const branch = manager.getBranch();
     const selected = input.selectedModel ?? branch.findLast(entry => entry.type === "model_change");
     const thinking = branch.findLast(entry => entry.type === "thinking_level_change");
     const thinkingLevel = sessionThinkingLevels.find(level => level === thinking?.thinkingLevel);
     if (thinking && thinkingLevel === undefined) throw new DomainError('SESSION_TREE_READ_FAILED', '原生会话的思考等级无法恢复', 500, true);
     const model = input.selectedModel ? await resolveConfiguredModel(configuration,input.selectedModel) : await resolveSessionModel(configuration,selected&&'provider' in selected?{provider:selected.provider,modelId:selected.modelId}:configuration.model?{provider:configuration.model.provider,modelId:configuration.model.id}:undefined);
-    let currentConfiguration=configuration;
-    const network = createSessionNetwork(configuration.sessionNetwork);
     const modelRuntime = new Proxy(configuration.runtime, {
       get(_target, property) {
         const runtime = currentConfiguration.runtime;
@@ -315,8 +340,9 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     result.session.setActiveToolsByName(result.session.getActiveToolNames().filter(name => defaultTools.includes(name)));
     const effective=manager.getBranch().findLast(entry=>entry.type==='model_change');
     if(effective?.provider!==model.provider||effective?.modelId!==model.id)await result.session.setModel(model);
-    return {
+    handle = {
       session: result.session,
+      activeImages: new Map(),
       network,
       referenceScope,
       searchScope,
@@ -329,8 +355,13 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
       contextFingerprint:JSON.stringify(context),
       refreshContext:()=>{context=this.contextFilesSource(input.session.id);return context;},
       readDefaultPrompt:()=>readPrompt(result.session.extensionRunner.createCommandContext().getSystemPromptOptions(),input.session.assistantConfiguration,input.assistantContext?.prompt??input.workspace?.prompt??'',promptBehavior(input)),
-      useConfiguration:configuration=>{currentConfiguration=configuration;},
+      useConfiguration:configuration=>{
+        const refresh = !isDeepStrictEqual(imageModelFor(currentConfiguration), imageModelFor(configuration));
+        currentConfiguration = configuration;
+        if (refresh && !input.callerContext) registerImages(extension);
+      },
     };
+    return handle;
   }
 
   private async refreshHandle(handle:Handle,selected?:{provider:string;modelId:string}){
@@ -341,6 +372,17 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     const previous=handle.session.model;
     if(previous?.provider===model.provider&&previous.id===model.id){if(JSON.stringify(previous)!==JSON.stringify(model))handle.session.agent.state.model=model;}
     else{await handle.session.setModel(model);persistManager(handle.manager);}
+  }
+
+  async validateImageReferences(handle: object, refs: readonly string[]) {
+    const value = handle as Handle;
+    if (value.input.callerContext) throw new DomainError('REFERENCE_OUTSIDE_SCOPE', '当前会话不允许引用原图', 403, true);
+    for (const ref of refs) await validateSessionImage(value.session.sessionId, this.attachmentRoot, ref);
+  }
+
+  imageActivity(handle: object) {
+    const value = handle as Handle;
+    return value.imageLocked ? { active: [...value.activeImages.values()] } : null;
   }
 
   async refreshModel(handle:object) {await this.refreshHandle(handle as Handle);}
@@ -431,17 +473,18 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
       }
       mapEvent(event as PiEvent, emit, turn, piHandle.cwd);
     });
+    piHandle.imageDispatch = { sent: new Set(), unconfirmed: false };
     try {
       const configuredTools=tools?.checkPath&&tools.checkWritePath?{...tools,checkPath:sessionAttachmentReadPolicy(tools.checkPath,piHandle.session.sessionId),checkWritePath:sessionAttachmentReadPolicy(tools.checkWritePath,piHandle.session.sessionId,true)}:tools;
       piHandle.configureTools(configuredTools);
       if (originalTools) {
         const selected = tools?.enabledTools ?? originalTools;
-        piHandle.session.setActiveToolsByName(readOnly ? selected.filter(name => name === 'read') : selected.filter(name => !toolSearchNames.includes(name)));
+        piHandle.session.setActiveToolsByName(readOnly ? selected.filter(name => name === 'read' || isImageTool(name)) : selected.filter(name => !toolSearchNames.includes(name)));
       }
       piHandle.searchScope.begin(webSearch, emit);
       piHandle.toolSearchScope.begin(toolSearch && (!tools || !readOnly), piHandle.session);
       const referenceTurnId = piHandle.referenceScope.begin();
-      await appendMessageReferences(piHandle.session, references, referenceTurnId, undefined, Boolean(tools?.checkWritePath));
+      await appendMessageReferences(piHandle.session, references, referenceTurnId, this.attachmentRoot, Boolean(tools?.checkWritePath));
       if(piHandle.deleting)throw new DomainError("REQUEST_ABORTED","会话正在删除",409,true);
       promptStarted=true;
       piHandle.acceptingSteer=true;
@@ -470,7 +513,12 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
         piHandle.configureTools();
         if(originalTools)piHandle.session.setActiveToolsByName(originalTools);
         unsubscribe();
-        persistManager(piHandle.manager);
+        try { persistManager(piHandle.manager); }
+        finally {
+          piHandle.imageLocked = false;
+          piHandle.imageDispatch = undefined;
+          piHandle.activeImages.clear();
+        }
         // Only certify after every cleanup step and durable transcript write succeeds.
         if(requestFailure instanceof DomainError&&requestFailure.code!=='REQUEST_UNKNOWN'&&settled&&piHandle.session.isIdle){
           Object.assign(requestFailure,{requestSettled:true});
@@ -479,6 +527,7 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     }
   }
 
+  isCompacting(handle: object) { return (handle as Handle).session.isCompacting; }
   isBusy(handle: object) { return !(handle as Handle).session.isIdle; }
 
   subscribe(handle: object, listener: (event: AgentEvent) => void) {
@@ -492,12 +541,13 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     const value=handle as Handle;
     if(value.deleting)throw new DomainError('SESSION_BUSY','会话正在删除',409,true);
     if(value.session.isCompacting)throw new DomainError('SESSION_BUSY','会话正在压缩',409,true);
+    if (value.imageLocked) throw new DomainError('SESSION_BUSY', '正在处理图片，当前会话已锁定', 409, true);
     if(!value.acceptingSteer||value.session.isIdle)throw new DomainError('SESSION_NOT_RUNNING','当前没有可纠正的运行请求',409,true);
     const work=value.session.steer(content);
     (value.steeringWrites??=new Set()).add(work);
     try {
       await work;
-      if(!value.acceptingSteer||value.deleting||value.session.isIdle){value.discardedSteering=(value.discardedSteering??0)+value.session.clearQueue().steering.length;throw new DomainError('REQUEST_ABORTED','运行已结束，未消费的纠正已清除',409,true);}
+      if(!value.acceptingSteer||value.imageLocked||value.deleting||value.session.isIdle){value.discardedSteering=(value.discardedSteering??0)+value.session.clearQueue().steering.length;throw new DomainError('REQUEST_ABORTED','运行已结束，未消费的纠正已清除',409,true);}
     } finally {value.steeringWrites.delete(work);}
   }
 
@@ -649,8 +699,18 @@ export class PiSessionRuntime implements PiRuntimePort, PiContextPort {
     const digest = fileDigest(snapshot.sessionFile), leaf = this.handles.get(input.session.id)?.manager.getLeafId();
     if (!snapshot.entries.some(entry => entry.id === entryId)) throw new DomainError('NOT_FOUND', '节点不属于该会话树', 404, true);
     const result = prepareFork(snapshot, entryId, directory);
-    if (fileDigest(snapshot.sessionFile) !== digest || this.handles.get(input.session.id)?.manager.getLeafId() !== leaf) throw new DomainError('REQUEST_UNKNOWN', '派生期间源会话发生变化', 409, true);
-    return result;
+    const refs = branchImageReferences(branchEntries(snapshot.entries, entryId));
+    let copied = false;
+    try {
+      await copySessionOriginals(snapshot.header.id, result.sessionId, refs, this.attachmentRoot);
+      copied = refs.size > 0;
+      if (fileDigest(snapshot.sessionFile) !== digest || this.handles.get(input.session.id)?.manager.getLeafId() !== leaf) throw new DomainError('REQUEST_UNKNOWN', '派生期间源会话发生变化', 409, true);
+      return result;
+    } catch (error) {
+      rmSync(result.sessionFile, { force: true });
+      if (copied) rmSync(sessionFileDirectory(result.sessionId, this.attachmentRoot), { force: true, recursive: true });
+      throw error;
+    }
   }
 
   validateForkCandidate(input:SessionRuntimeInput,candidate:JsonObject,entryId:string):JsonObject {

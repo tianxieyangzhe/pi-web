@@ -19,7 +19,7 @@
 - **对话与检查**　[对话输入与消息展示](13-session-experience-design.md) · [会话运行与实时同步](17-session-runtime.md) · [会话检查与上下文](18-session-inspection.md)
 - **文件与工具**　[文件与变更检查](19-files.md) · [工具选择与 Office 文档](10-tools-design.md) · [路径决策](09-path-decision-design.md)
 - **助手与模型**　[助手与系统提示词](14-system-prompt-tags.md) · [管理员模型设置](12-settings-design.md) · [联网搜索与模型协议](07-model-protocols.md)
-- **图片与权限**　[图片工作台](08-image-workbench-design.md) · [访客与访问权限](11-users-design.md)
+- **图片与权限**　[会话图片创作](08-conversation-images.md) · [访客与访问权限](11-users-design.md)
 - **部署与维护**　[独立发布与桌面打包](15-packaging.md) · [运行维护与数据升级](20-platform.md)
 
 ## 验收状态

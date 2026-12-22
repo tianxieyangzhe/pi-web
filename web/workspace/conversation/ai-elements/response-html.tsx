@@ -82,7 +82,7 @@ export function renderHtml(element: Html.Element, options: {
       const span = (name: string) => Math.min(1000, Math.max(1, parseInt(attr(name) || '1', 10) || 1));
       return createElement(tag, { ...props, rowSpan: span('rowspan'), colSpan: span('colspan') }, children);
     }
-    if (tag === 'table') return <div key={key} className="max-w-full overflow-auto"><table className={styles.table}>{children}</table></div>;
+    if (tag === 'table') return <div key={key} className="response-table max-w-full overflow-auto"><table className={styles.table}>{children}</table></div>;
     return createElement(tag, props, children);
   }
   return render(element, 0, options.insideLink, false, 0);

@@ -30,7 +30,7 @@ function PersonalFiles() {
         onDeleteSettled={path => setPreview(current => current && (current.path === path || current.path.startsWith(`${path}/`)) ? null : current)}/>
     </div>
     {preview && downloadUrl && <div className="min-w-0 flex-1">
-      <FilePreviewPane onBack={()=>setPreview(null)} fileBase={userFilesBase} personal projectName="我的文件" rootPath="" preview={preview}
+      <FilePreviewPane fileBase={userFilesBase} personal projectName="我的文件" rootPath="" preview={preview}
         onClose={() => setPreview(null)} onDownload={() => downloadFile(downloadUrl, preview.path)} loadPdf={signal => readFileBlob(downloadUrl, signal)}/>
     </div>}
   </div>;

@@ -1,3 +1,4 @@
+import { readSessionImageLabel, type SessionImageReference } from '../../../src/domain/conversation-images';
 import type { SessionTree } from '../../domain/models';
 import { readFileBlob } from '../../api/file-download';
 import { attachmentOnlyMessage, validateAttachments } from './clipboard';
@@ -6,10 +7,10 @@ import { contentBlocks } from './session-tree-projection';
 
 // Only the currently displayed input holds these descriptors. No file I/O on recall.
 type ReadyFile = File | { name: string; data: string; mimeType: string; size: number };
-export type ComposerFile = ReadyFile | { name: string; originalPath: string };
+export type ComposerFile = ReadyFile | { name: string; originalPath: string } | SessionImageReference;
 
 export function validateComposerFiles(files: ComposerFile[], projectCount: number) {
-  const known = files.filter((file): file is ReadyFile => !('originalPath' in file));
+  const known = files.filter((file): file is ReadyFile => !('originalPath' in file) && !('imageRef' in file));
   validateAttachments(known, projectCount + files.length - known.length);
 }
 
@@ -28,6 +29,9 @@ function parseReferences(content: unknown): ComposerFile[] {
       const { name, originalPath } = JSON.parse(block.text.slice('用户附件 '.length).split('\n', 1)[0]);
       if (typeof name !== 'string' || !name || typeof originalPath !== 'string' || !originalPath) throw Error();
       files.push({ name, originalPath });
+    } else if (block.type === 'text') {
+      const existing = readSessionImageLabel(block.text);
+      if (existing) files.push(existing);
     }
   }
   return files;
@@ -52,7 +56,7 @@ export function recallInput(tree: SessionTree, currentId: string | null, directi
 
 export async function resolveComposerFiles(files: ComposerFile[], sessionBase: string | null, projectCount: number) {
   validateComposerFiles(files, projectCount);
-  const resolved: ReadyFile[] = [];
+  const resolved: (ReadyFile | SessionImageReference)[] = [];
   for (const file of files) {
     if ('originalPath' in file) {
       try {
@@ -63,7 +67,7 @@ export async function resolveComposerFiles(files: ComposerFile[], sessionBase: s
         throw new Error(`无法读取历史附件「${file.name}」${error instanceof Error ? `，${error.message}` : ''}`);
       }
     } else resolved.push(file);
-    validateAttachments(resolved, projectCount);
+    validateComposerFiles(resolved, projectCount);
   }
   return resolved;
 }

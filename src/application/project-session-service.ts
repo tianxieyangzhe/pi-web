@@ -27,10 +27,11 @@ export function createProjectSessionService(dependencies: {
   hasLease?: (sessionId:string)=>boolean;
   operationRunning?: (operationId:string)=>boolean;
   writable?: ()=>boolean;
+  imageLocked?: (id: string) => boolean;
   releaseHandle?:(id:string)=>Promise<void>;
 }) {
   const {projects,sessions}=dependencies;
-  const organization=createSessionOrganization('project',dependencies.archives,{list:ownerId=>{project(ownerId);return sessions.listForProject(ownerId);},reorder:sessions.reorderCreatedAt?(...args)=>sessions.reorderCreatedAt!(...args):undefined});
+  const organization=createSessionOrganization('project',dependencies.archives,{assertWritable:id=>{if(dependencies.imageLocked?.(id))throw new DomainError('SESSION_BUSY','正在处理图片，当前会话已锁定',409,true);},list:ownerId=>{project(ownerId);return sessions.listForProject(ownerId);},reorder:sessions.reorderCreatedAt?(...args)=>sessions.reorderCreatedAt!(...args):undefined});
   function project(id:string,active=false) {assertVisibleProject(id);const value=projects.get(id);if(!value)throw new DomainError('NOT_FOUND','项目不存在',404,true);if(active&&value.status!=='active')throw new DomainError('PROJECT_UNAVAILABLE','项目当前不可用',409,true);return value;}
   function get(projectId:string,id:string) {project(projectId);const value=sessions.get(id);if(!value||value.projectId!==projectId)throw new DomainError('NOT_FOUND','会话不存在',404,true);assertSessionAvailable(id);return value;}
   function present(value:Session) {
@@ -39,6 +40,7 @@ export function createProjectSessionService(dependencies: {
     const permission=(name:ActionName):{allowed:boolean;reason:string|null}=>{
       let reason:string|null=null;
       if(isSessionDeleting(value.id))reason='SESSION_BUSY';
+      else if(name!=='export'&&dependencies.imageLocked?.(value.id))reason='SESSION_BUSY';
       else if(name==='delete')reason=compatible?null:'SCHEMA_INCOMPATIBLE';
       else if(name==='export')reason=history?null:'NO_NATIVE_REF';
       else if(!compatible)reason='SCHEMA_INCOMPATIBLE';

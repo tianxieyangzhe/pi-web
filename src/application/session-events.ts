@@ -17,7 +17,7 @@ export class SessionEvents {
   private entryLinks = new Map<string, Map<string, SessionEvent>>();
   constructor(private presence: { assertLease: (id: string, lease: string) => void; renew: (id: string, lease: string) => void; release: (id: string, lease: string) => void }, private clock = () => performance.now(),private activity:(sessionId:string)=>unknown=()=>null) {}
 
-  activitySnapshot(sessionId:string) { return this.activity(sessionId) as {running?:boolean;compacting?:boolean}|null; }
+  activitySnapshot(sessionId:string) { return this.activity(sessionId) as {running?:boolean;compacting?:boolean;image?:import("@/domain/conversation-images").ImageActivity|null}|null; }
 
   subscribe(sessionId: string, leaseId: string, send: (frame: SubscriptionFrame) => void, end: () => void) {
     this.presence.assertLease(sessionId, leaseId);

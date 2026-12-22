@@ -34,6 +34,7 @@ export function createSessionNetwork(settings?: NetworkSettings) {
   };
   return {
     settingsManager,
+    fetch,
     stream(runtime: ModelRuntime, ...[model, context, options]: Parameters<ModelRuntime['streamSimple']>) {
       return runtime.streamSimple(model, context, { ...options, fetch: options?.fetch ?? fetch });
     },

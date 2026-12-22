@@ -3,6 +3,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import path from 'node:path';
 import { SessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent';
 import { DomainError } from '@/domain/errors';
+import { imageReference, isImageTool, readSessionImageLabel } from '@/domain/conversation-images';
 import { readNativeFile } from './session-tree.server';
 
 export function syncDirectory(directory: string) { const fd = openSync(directory, 'r'); try { fsyncSync(fd); } finally { closeSync(fd); } }
@@ -45,6 +46,28 @@ export function branchEntries(entries: SessionEntry[], leaf: string | null) {
     result.push(entry); seen.add(leaf); leaf = entry.parentId;
   }
   return result.reverse();
+}
+export function branchImageReferences(entries: SessionEntry[]) {
+  const refs = new Set<string>();
+  const add = (ref: unknown) => { if (typeof ref === 'string' && imageReference.test(ref)) refs.add(ref); };
+  for (const entry of entries) {
+    if (entry.type === 'message' && entry.message.role === 'toolResult' && isImageTool(entry.message.toolName)) {
+      const details = entry.message.details as { kind?: string; images?: { ref?: unknown }[] } | undefined;
+      if (details?.kind === 'conversation-image' && Array.isArray(details.images)) for (const image of details.images) add(image?.ref);
+    }
+    if (entry.type !== 'custom_message' || entry.customType !== 'user_reference_files' || !Array.isArray(entry.content)) continue;
+    for (const block of entry.content) {
+      if (block.type !== 'text') continue;
+      add(readSessionImageLabel(block.text)?.imageRef);
+      const prefix = '本轮图片工具引用 ';
+      if (!block.text.startsWith(prefix)) continue;
+      try {
+        const images: unknown = JSON.parse(block.text.slice(prefix.length));
+        if (Array.isArray(images)) for (const image of images) add(image?.ref);
+      } catch { /* The reference node may contain user-provided text. */ }
+    }
+  }
+  return refs;
 }
 export function prepareFork(source: { header: object; entries: SessionEntry[]; sessionFile: string; cwd: string }, entryId: string, directory: string) {
   const entries = branchEntries(source.entries, entryId), ids = new Set(entries.map(entry => entry.id));

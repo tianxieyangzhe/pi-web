@@ -26,11 +26,11 @@ async function run(tools, name, input, signal) {
 }
 
 test('tool catalog presents defaults, Office capabilities and symmetric incompatibilities', async () => {
-  const response = GET();
+  const response = GET(new Request('http://localhost/api/tools'));
   const { data: { items } } = await response.json();
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(items.filter(item => item.defaultSelected).map(item => item.id), ['read', 'edit', 'write', 'bash']);
+  assert.deepEqual(items.filter(item => item.defaultSelected).map(item => item.id), ['read', 'edit', 'write', 'bash', 'generate_image', 'edit_image']);
   for (const id of ['docx_tool', 'xlsx_tool', 'pdf_tool']) assert.equal(items.find(item => item.id === id).available, true);
   const decision = items.find(item => item.kind === 'path_decision');
   assert.equal(decision.defaultSelected, false);
@@ -38,7 +38,7 @@ test('tool catalog presents defaults, Office capabilities and symmetric incompat
   assert.ok(items.find(item => item.id === 'bash').incompatibleWith.includes(decision.id));
   await assert.rejects(prepareToolRun({ enabledTools: ['bash'], decisionEnabled: true }, false, () => { throw Error('unexpected roots read'); }), { code: 'TOOL_CONFIGURATION_CONFLICT' });
   await assert.rejects(prepareToolRun({ enabledTools: [], decisionEnabled: true }, false, () => []), { code: 'PATH_RULES_UNAVAILABLE' });
-  assert.deepEqual(await prepareToolRun({ enabledTools: [], decisionEnabled: false }, false, () => { throw Error('unexpected roots read'); }), { enabledTools: [], checkPath: undefined });
+  assert.deepEqual(await prepareToolRun({ enabledTools: [], decisionEnabled: false }, false, () => []), { enabledTools: [], checkPath: undefined, checkWritePath: undefined, guestBash: false });
 });
 
 test('Office ToolDefinitions create, edit and read document bytes under shared path checks', async t => {

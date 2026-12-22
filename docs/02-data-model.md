@@ -1,6 +1,6 @@
 # 02｜数据库模型
 
-新库有 **13 张业务表**。业务归属在 SQLite，消息在 Pi 文件，归档与持续引用单独保存。
+新库有 **10 张业务表**。业务归属在 SQLite，消息在 Pi 文件，归档与持续引用单独保存。
 
 [存储总览](#存储总览) · [运行数据目录](#运行数据目录) · [SQL 以外的事实](#sql-以外的事实) · [会话归属](#会话归属) · [表数量与模型可读性](#表数量与模型可读性)
 
@@ -9,7 +9,6 @@
 | 组成 | 表数 |
 | --- | --- |
 | 项目、工作区与助手 | 8 |
-| 图片工作台 | 3 |
 | 用户与访客会话 | 2 |
 
 - 依据 [Schema 组合](../src/infrastructure/database/schema.server.ts) 和 [空库初始化](../src/infrastructure/database/database.server.ts) 的 `usersTargetSchema`。
@@ -20,7 +19,6 @@
 | 独立项目 | `projects` 一对多 `sessions`，`mcps` 保存连接配置。日常是预置项目 | [核心表](../src/infrastructure/database/core-schema.sql) |
 | [工作区](#workspace) | `workspaces` 一对多 `workspace_projects` 和 `workspace_sessions`。会话主项目须属于同一工作区 | [成员与会话](../src/infrastructure/database/workspace-schema.sql) |
 | [助手](#assistant) | `agents` 存当前配置，`agent_project_contents` 按助手和项目关联内容。三类会话各自持有 `assistant_id` | [助手约束](../src/infrastructure/database/assistant-schema.sql) |
-| [图片](#images) | `image_conversations`、`image_tasks`、`image_assets` 的归属由业务事务核验 | [图片表](../src/infrastructure/database/image-schema.sql) |
 | [访客](#users) | `users` 持有资源授权，`guest_sessions` 同时限定用户及项目或工作区 | [用户](../src/infrastructure/database/users-schema.sql) · [访客会话](../src/infrastructure/database/guest-sessions-schema.sql) |
 
 ## 运行数据目录
@@ -35,7 +33,6 @@
 | `.data/session-archives/` | 侧栏归档标记，删除会影响显示状态 | [配置根](../src/infrastructure/sessions/session-archive.server.ts) |
 | `.data/session-files/` | 上传原件和提取内容 | [配置根](../src/infrastructure/references/session-files.server.ts) |
 | `.data/session-context-files/` | 持续引用清单 | [配置根](../src/infrastructure/references/session-context-files.server.ts) |
-| `.data/image-sessions/`、`images/` | 图片讨论历史和图片资源 | [配置根](../src/bootstrap/images.server.ts) |
 | `users/` | 用户个人文件 | [配置根](../src/application/user-files-service.ts) |
 
 Windows 桌面版还可能创建 [`.data/webview2/`](15-packaging.md#3-桌面入口与运行行为ops-008)。
@@ -56,6 +53,7 @@ Windows 桌面版还可能创建 [`.data/webview2/`](15-packaging.md#3-桌面入
 ## 表数量与模型可读性
 
 - 结构调整要说明原因、约束、表数变化和旧数据映射。
+- 会话图片创作复用既有 Session、Pi 工具节点和会话文件目录，作品和编辑关系可从工具调用与结果读取。独立创作入口退役后，新库从 13 表减为 10 表，项目、工作区、助手、用户和访客会话关系保持上述归属。历史数据保留方式见 [会话图片](#conversation-images)。
 - 历史迁移须单独授权，启动时不得自动重建或改写旧库。
 - 相关约束见 [工作区存储](#workspace-storage) 和 [助手索引](#assistant-constraints)。
 
@@ -792,174 +790,13 @@ users.name ── 派生 <运行目录>/users/<name>
 
 </details>
 
-<a id="images"></a>
+<a id="conversation-images"></a>
 
-## 图片对话、任务和资产
+## 会话图片
 
-对话包含任务，任务关联资产。版本归属原图，删除后不复用版本号。
-
-<details>
-<summary>字段、约束与历史映射</summary>
-
-功能与验收见 [图片工作台](08-image-workbench-design.md)。
-
-- 一次完整图片需求对应一个任务。
-- 多张图片、变体、尺寸由一个方案统一描述、一次授权执行，不拆任务。
-- 图片对话独占Pi Session，任务不拥有另一份transcript。
-- 资源独立保存，覆盖任务状态不删除原图或旧产物。
-
-### 3.1 表数量与模型可读性
-
-- 图片专属表由9张收敛为3张，历史通用7表基线下当时的目标为10表。
-- 去掉草稿、命令、方案、执行和两张输入关联表。
-- 不使用FOREIGN KEY、REFERENCES或关系检查触发器。
-- 对话、任务、资源是 SQL 的三个持久聚合。
-- 图片系列及版本按下述类型化列落在资源表，不另建关系树、方案历史表或执行历史表。
-- conversation_id、task_id、execution_id、source_asset_id为普通定位字段，服务端在事务中检查存在性及归属。
-- 保留主键、唯一索引、CHECK和资源自身的不可变约束。
-
-| 表 | 事实、字段和约束 |
-| --- | --- |
-| image_conversations | id PK、title、native_ref_json可空、draft_json可空、discussion_json可空、receipts_json固定操作槽对象、revision≥1、created_at、updated_at。<br>nativeRef首次建立后不可更换。draft为总览草稿；discussion仅最新message；<br>receipts只保存各操作最新回执，不是命令历史 |
-| image_tasks | id PK、conversation_id、name、draft_json、plan_json可空、plan_inputs_json有序数组、execution_json可空、receipts_json固定操作槽对象、revision≥1、created_at、updated_at。<br>current_plan_id、execution_id及status从当前JSON生成，支持定位与排队查询，不双写状态。<br>plan只有一个，execution只有一个（图片版本另见3.1.1）；<br>新方案替换旧方案并清空已终结执行；重新开始覆盖最新失败执行。运行／通知中禁止换方案或覆盖执行 |
-| image_assets | id PK、task_id、execution_id可空、source_asset_id可空、role(reference/provider_response/master/output)、original_name、relative_path UNIQUE、output_key可空、sealed_at、sha256、mime_type、width、height、byte_size、availability(staging/ready/missing/corrupt)、created_at。<br>execution_id仅为生成批次ID，不要求执行历史存在；<br>同批次output_key唯一，资源身份及封存内容不可变 |
-
-### 3.1.1 图片系列、版本与清理（IMG-049～IMG-053）
-
-- 图片专属表仍为三张，历史基线中的通用七表不变。
-- 以下3.1表格为既有三表基线，本节列出的列及约束是其增量目标。
-- 新增的独立事实是资源所属原图系列、版本号、就绪时间及删除状态。
-- 当前问题是旧资源只有批次，无法稳定组织中间成果。
-- 采用 image_assets 类型化列，避免新增版本表、父子关系表或把可查询归属藏进任意 JSON。
-- 现有 source_asset_id 只服务 SVG／派生来源，不用作版本父节点。
-
-- 对用户可见的图片，image_assets 增加 root_asset_id、version_number、ready_at、deleted_at、cleanup_state（none/pending/done/failed）、cleanup_error（可空）。
-  - 原图行另存 max_version_number 高水位，初始为 0。
-  - 版本唯一索引为 (task_id,root_asset_id,version_number)，包括已删除版本。
-  - 内部 provider_response／master／SVG 派生资源不占可见版本号，相关列为空。
-  - root_asset_id 和 version_number 分配后不可变。
-  - 时间均为服务端 UTC，页面按本地时区显示。
-- 原图自身 root_asset_id=id、version_number=0。
-  - 上传原图的 ready_at 作为上传时间。
-  - 纯提示词首次生成的每张成果独立成为系列起点，ready_at 作为生成时间。
-  - 后续成果归属同任务原图，版本号为该原图高水位加一。
-  - 回到旧版本修改仍追加最大号，不存 parentVersionId、不构建分支树。
-- 可见的每张图片都是一个版本资源，不把一批执行或整个任务当成一个版本。
-  - 多个图片分别修改时分别递增各自系列。
-  - 一次产生多个尺寸／变体时，每张可见成果都分配独立版本号。
-  - 新图无原图归属时各建系列。
-  - 共同参考生成新图不强行归入某张参考图。
-  - 修改某图时必须明确目标系列。
-  - 不得按文件名、数组位置猜测系列。
-- 方案增加与 outputSpec.targets 等长的 outputRoots 数组，元素仅为定位原图的 rootAssetId 或 null。
-  - null 表示新系列。服务端从目标／输入资产验证同任务归属，不能接受模型虚构 ID。
-  - LLM 只可引用 planning 中公开的原图身份。
-  - 直接生成由已明确的分别修改／共同参考意图及参考身份装配，歧义返回 IMAGE_TARGET_AMBIGUOUS，不暗中调用 LLM。
-  - 这仅记录成果的原图归属，不持久化版本之间的父子链。
-- 输出 ready 的同一短事务内检查当前执行身份及终止门禁、推进原图高水位、写入 root_asset_id／version_number／ready_at。
-  - 每个成果 ID 仅提交一次，不因重复回调增加版本。
-  - 失败、取消且未 ready 的资源不成为版本。
-  - 部分成功保留已提交版本。
-  - 旧当前执行被替换不影响版本查询，版本不依赖旧执行 DTO 存活。
-- 默认最新版本是同系列未删除且 ready 的最大 version_number。
-  - 版本总选择上限取当前可见系列的最大可用版本号。
-  - 删除不重排、不复用号码，高水位不回退。
-  - 单张版本选择、统一版本选择、下载勾选均为浏览器展示状态，不持久化。
-  - 不得混用 task revision、草稿 revision 与图片版本号。
-- deleted_at 为逻辑删除时间，保留最小身份及编号事实以维持幂等和高水位，已删除资源不提供内容／下载、不进入版本和参考列表。
-  - 删除成果仅影响所选版本。
-  - 上传原图可按 IMG-056 显式删除。
-  - 取消参考不写删除标记。Pi Session 归属不变，版本不拥有 transcript，删除不改写、过滤或脱敏原生历史。
-
-- 关系总览仍为 conversation → task → assets。
-- 同一 task 内按 root_asset_id 归组、version_number 排序。
-- 关系校验沿用服务端事务，不新增外键或关系触发器。
-- 删除版本也不删除其原图身份行。
-- 纯生成的系列起点若被显式删除，仍保留身份与高水位，其他版本继续可用。
-
-### 3.2 当前状态与类型化JSON
-
-- 本节的 plan／execution／回执仍为当前操作状态，不是图片版本。
-- 图片版本按3.1.1保存。
-- 草稿清空与参考选择保留以4.2.4为准。
-
-- JSON均为明确schemaVersion=1类型，不能接收客户端任意对象代替校验。
-- draft包含id、归属、revision、text、profile_id、parameters_json（explicitParameters、可选operation、inputMode与outputSpec）、referenceIds及时间。
-- 每个对话总览／任务各一份，发送只清空该草稿本轮文本及一次性参数，保留当前参考选择，不覆盖其他目标。
-
-- plan包含当前id、task_id、conversation_id、operation、intent、preserve_text、prompt、profile_snapshot_json、parameters_json、parameter_sources_json、output_spec_json、plan_hash、created_at。
-- IMG-049 增量增加 output_roots_json（类型化有序数组）及 input_mode（separate/joint），纳入 plan hash 及执行固定快照。
-- inputs是{asset_id,purpose:base/reference,position}的有序数组，position从0连续且不重复。
-- 没有version或历史集合。
-- hash覆盖最终意图、公开配置摘要、有序输入与全部输出。
-- 提交不同方案生成新id并推进任务revision。
-- A→B→A是三次替换，旧确认不可复用。
-- 相同当前内容不重复创建。
-
-- execution是最新一次处理快照：id、task_id、plan_id、authorization_command_id、authorization_mode、restart_of_execution_id（仅前次批次标识）、revision、status、phase、provider_outcome、派发和结果证据、response_asset_id、error_code／detail、通知字段及时间。
-- 没有执行数组；旧执行被替换后其查询／重新开始返回404。
-- 终态在同一执行ID下不可恢复活动。
-- 显式重新开始生成新ID、清空旧错误／证据，替换整个对象。
-- 旧成果通过图片版本及资源 API 查询／下载，显式删除的版本除外。
-- 不要求旧执行仍可查询。
-
-- 回执为既有CommandDTO对应的最新操作结果。
-- receipts_json只接受固定kind槽（create_conversation、create_task、update_draft、upload、import、prepare_plan、confirm、restart_execution、interrupt、delete_version），同kind写入替换，不按请求ID持续增长。
-- message独占discussion_json，讨论完成或失败后新message覆盖它。
-- 草稿／授权相关回执仍定位当前对象。
-- 被替换的回执不保证历史幂等查询，旧请求必须经过当前revision、planHash或源executionId检查，不能重新执行。
-- 任务创建按conversation.revision，上传／导入当前回执按内容摘要去重。
-- 不承诺永久幂等日志。服务端内部将当前字段映射为草稿／方案／执行／回执记录供用例调用，映射不是独立表或历史集合。
-
-- OutputSpec={schemaVersion:1,format:png/jpeg/webp,fit:contain/cover,background:transparent或#RRGGBB,targets:[{name,width,height,sourceIndex}],resample:lanczos3,quality?:1..100}。
-- 最多32输出、总像素1亿、宽高1..8192，名称单层安全且匹配格式。
-- PNG无quality，JPEG无透明。
-- 九尺寸预设展开为9个target。
-- 一张或多张母图按固定sourceIndex映射，不按文件名排序。
-
-- profile从共用models.json经Pi派生。
-- modelId独立于协议，快照仅服务端包含credentialRef和baseUrl，不保存apiKey或headers，不下发地址。
-- process无profile、无生成参数、不调用图片接口。
-
-### 3.3 写入边界
-
-- 所有跨对象检查由application／repository在BEGIN IMMEDIATE内完成：任务所属对话存在；草稿归属固定。
-- 输入资源ready且类型／容量支持。
-- SVG PNG来源为同任务ready SVG。
-- 输出属于本任务当前执行及当前outputSpec。
-- 确认固定当前plan id/hash和task revision。
-- 活动执行最多一个，因任务只有一个execution。
-- queued／running／processing或通知pending／writing时拒绝替换方案和重新开始。
-- 讨论与图片执行可独立运行。
-- 规划结果只能由应用写入本次message固定的任务。
-- 首次提交回执沿用对话创建固定槽，独立于后续当前讨论回执。
-
-- 文件仍按images/<taskId>/references与executions/<批次ID>/保存。
-- 目录是文件批次，不代表数据库历史。
-- 预留staging→写.part并fsync→封存元信息→rename并fsync父目录→ready。
-- staging可无元信息。
-- ready须完整摘要／格式／尺寸／字节数；封存后内容不可改。
-- missing／corrupt不补ready，失败不删除文件。
-- SVG保存原件和PNG参考两项，source_asset_id只由服务端核验来源，不建自外键。
-
-### 3.4 历史数据与显式升级（IMG-026）
-
-**IMG-049 后续升级边界**
-
-- 版本列、唯一索引和原图高水位已实现。既有升级结果见[图片专题](08-image-workbench-design.md#61-实际验证与迁移记录)。
-- 其他历史库仍须逐库确认。
-- 已有三表不自动 ALTER 或回填，不继承此前三表升级授权。
-- 历史上传可按已核实的资源身份建立 v0。
-- 历史成果只有可证明唯一原图归属时才能分组，无法可靠判断的成果保留为独立系列或留待用户选择，不按时间／文件名臆造精修关系。
-- 旧 created_at 是预留时间，不能伪作生成完成时间。
-- 无法恢复 ready_at 时 DTO 返回 null 并显示“时间未知”。
-- 所有旧文件、当前任务和 Pi 历史保留。
-- 实施前提供只读影响统计及分组预览，用户决定迁移映射和执行时间后再提供可审查脚本。
-- `image-schema-v1.sql` 用于识别前一版结构。通用功能可继续使用，依赖新结构的图片接口返回 `SCHEMA_INCOMPATIBLE`。
-- IMG-026 当时在 7 张通用表之外新增 3 张图片表。此后 IMG-049 更新资产版本关系，保留原列值、文件和 Pi 历史。
-- 启动时仅初始化新库。未知结构单独审查，授权迁移失败时回滚，不自动重建。
-
-</details>
+- 目标模型以已绑定的 Pi 原生会话为所有者。原件保存在所属会话文件目录，生成和编辑事实由原生工具调用与结果记录。编辑引用已有图片并提交新文件。消息中的已有图定位符由原生参考节点保存。派生时随选定节点复制其引用原件，归属新 Pi 身份。进度和运行锁由运行状态派生。接口与验收见 [08](08-conversation-images.md)。
+- 历史 `image_conversations`、`image_tasks`、`image_assets`、`.data/image-sessions/` 和 `images/` 原地保留。现行入口与后台服务退役，历史独立对话和文件未映射到普通 Session。
+- 旧库启动时严格检查通用目标对象，兼容检查跳过这三张历史表以及直接挂在其上的索引和触发器。运行时不读写这些历史对象。若要导出、映射或删除历史表、文件及 Pi 记录，须另行审查与授权。
 
 <a id="settings"></a>
 
@@ -970,7 +807,7 @@ users.name ── 派生 <运行目录>/users/<name>
 <details>
 <summary>字段、约束与历史映射</summary>
 
-- 持久事实为所选目录中的 `models.json`（Pi 的 providers、models 和模型参数）及 `settings.json`（defaultProvider、defaultModel、enabledModels）。
+- 持久事实为所选目录中的 `models.json`（Pi 的 providers、models 和模型参数）及 `settings.json`（defaultProvider、defaultModel、enabledModels，以及独立的默认图片模型 defaultImageProvider、defaultImageModel）。
 - 配置目录选择见 01 §3，认证材料仍由 Pi 独立读取。
 - 两处均没有配置文件时在运行目录创建。
 - 已选目录为全局时，保存会更新全局文件，页面显示来源。

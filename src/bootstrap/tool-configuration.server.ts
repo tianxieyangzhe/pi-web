@@ -2,6 +2,7 @@ import { createPathDecision } from '@/application/path-decision-service';
 import { PathDecisionSetupError } from '@/application/ports/path-decision';
 import { validateToolSelection } from '@/application/tool-catalog-service';
 import { DomainError } from '@/domain/errors';
+import { isImageTool } from '@/domain/conversation-images';
 import { defaultTools, type ToolCatalog, type ToolOptions } from '@/domain/tool-options';
 import { documentUnavailableReason } from '@/infrastructure/documents/document-engine.server';
 import { guestReadPolicy } from '@/infrastructure/paths/guest-read-policy.server';
@@ -10,7 +11,7 @@ import { workspaceDependencyRoots } from '@/infrastructure/paths/workspace-depen
 import { documentDescriptions } from '@/infrastructure/pi/document-tool-schemas';
 import { guestBashAvailable, guestBashDescription } from '@/infrastructure/pi/guest-bash.server';
 
-const descriptions: Record<string, string> = { read: '读取文本和图片', edit: '精确修改文本文件', write: '创建或覆盖文本文件', bash: '在应用宿主执行 Shell 命令。生成的 Word 文档需排版和审阅后再交付。', web_fetch: '使用应用宿主网络执行搜索或读取网页' };
+const descriptions: Record<string, string> = { read: '读取文本和图片', edit: '精确修改文本文件', write: '创建或覆盖文本文件', bash: '在应用宿主执行 Shell 命令。生成的 Word 文档需排版和审阅后再交付。', web_fetch: '使用应用宿主网络执行搜索或读取网页', generate_image: '使用默认图片模型生成图片', edit_image: '使用默认图片模型修改会话图片' };
 const incompatible = ['bash', 'web_fetch'];
 
 export function getToolCatalog(): ToolCatalog {
@@ -31,7 +32,7 @@ export function getGuestToolCatalog(): ToolCatalog {
   return { items: guestRuntimeCatalog().items.filter(item => item.kind === 'tool' && (item.id === 'bash' || !item.incompatibleWith.includes('path_decision'))).map(item => ({ ...item, defaultSelected: false })) };
 }
 export function guestRuntimeCatalog(): ToolCatalog {
-  return { items: getToolCatalog().items.map(item => item.id === 'bash' ? { ...item, available: guestBashAvailable(), unavailableReason: guestBashAvailable() ? null : '受控bash当前不可用', description: guestBashDescription, incompatibleWith: [] } : item) };
+  return { items: getToolCatalog().items.filter(item => !isImageTool(item.id)).map(item => item.id === 'bash' ? { ...item, available: guestBashAvailable(), unavailableReason: guestBashAvailable() ? null : '受控bash当前不可用', description: guestBashDescription, incompatibleWith: [] } : item) };
 }
 export async function prepareToolRun(options: ToolOptions, toolSearch: boolean, roots: () => string[] | { read: string[]; write: string[]; siblingProjects?: string[] }, catalog = getToolCatalog()) {
   validateToolSelection(options, toolSearch, catalog);

@@ -1,3 +1,5 @@
+import { imageTools } from './conversation-images';
+
 export type ToolOptions = { enabledTools: string[]; decisionEnabled: boolean };
 export type ToolCatalogItem = {
   id: string;
@@ -10,6 +12,6 @@ export type ToolCatalogItem = {
   incompatibleWith: string[];
 };
 export type ToolCatalog = { items: ToolCatalogItem[] };
-export const defaultTools = ['read', 'edit', 'write', 'bash'];
+export const defaultTools = ['read', 'edit', 'write', 'bash', ...imageTools];
 export const documentTools = ['docx_tool', 'xlsx_tool', 'pdf_tool'] as const;
 export type DocumentTool = typeof documentTools[number];

@@ -21,7 +21,11 @@ function setup(mode){
   const f=fixture(),projects=createProjectRepository(f.db),sessions=createSessionRepository(f.db),archiveRoot=path.join(f.root,'archive'),archives=createSessionArchiveStore(archiveRoot);
   const p=projects.create({name:'P',kind:'code',description:null,status:'active',rootPath:fs.realpathSync(f.a)});
   const w=f.repository.save(null,{name:'W',projects:[{rootPath:fs.realpathSync(f.a)}]},'w');
-  const projectService=createProjectSessionService({projects,sessions,archives,operations:{list:()=>[]}});
+  let locked;
+  const projectService=createProjectSessionService({projects,sessions,archives,imageLocked:id=>id===locked});
+  const getHandle=f.runtime.getHandle;
+  f.runtime.getHandle=id=>id===locked?{id}:getHandle(id);
+  f.runtime.imageActivity=handle=>handle.id===locked?{active:[]}:null;
   const workspaceService=createWorkspaceService({repository:f.repository,archives,runtime:f.runtime,directories:{}});
   const owner=mode==='project'?p.id:w.id,service=mode==='project'?projectService:workspaceService;
   function create(index){return mode==='project'?sessions.create({projectId:p.id,purpose:'session '+index,agentId:null,assistantConfiguration:null,mcpIds:[],mcpSnapshots:[]}):f.repository.createSession(w.id,undefined,'session '+index,'s'+index);}
@@ -34,7 +38,7 @@ function setup(mode){
   else{const previous=Module._load,filename=require.resolve('../src/shared/protocol/project-session-api.server.ts');delete require.cache[filename];Module._load=function(id,...args){if(id==='@/bootstrap/composition-root.server')return {services:{projectSessions:projectService}};return previous.call(this,id,...args);};try{route=require(filename).projectSessionAction;}finally{Module._load=previous;}}
   const list=()=>mode==='project'?service.list(owner):service.sessions(owner);
   async function call(id,body,etag,targetOwner=owner,origin='http://localhost'){const request=new Request('http://localhost/api/'+mode,{method:'PATCH',headers:{'content-type':'application/json',origin,...(etag?{'if-match':etag}:{})},body:JSON.stringify(body)});const response=mode==='project'?await route(request,{params:Promise.resolve({projectId:targetOwner,sessionId:id})},'organization'):await route(request,[targetOwner,'sessions',id,'organization']);return {status:response.status,...await response.json()};}
-  return {...f,projects,sessions,p,w,rows,owner,table,service,archives,archiveRoot,list,call};
+  return {...f,projects,sessions,p,w,rows,owner,table,service,archives,archiveRoot,list,call,lock:id=>{locked=id;}};
 }
 for(const mode of ['project','workspace'])test(`${mode} organization HTTP API reorders created_at atomically, persists reversible archive and enforces preconditions`,async()=>{
   actor={user:{id:'admin',name:'admin'}};const f=setup(mode),schema=f.db.prepare("SELECT name,sql FROM sqlite_master ORDER BY name").all();
@@ -42,6 +46,13 @@ for(const mode of ['project','workspace'])test(`${mode} organization HTTP API re
     const initial=f.list(),descending=[...initial].reverse(),moving=descending.at(-1),target=descending[0];
     f.db.prepare(`UPDATE ${f.table} SET assistant_id='agent_plain' WHERE id=?`).run(moving.id);
     const originalRows=f.db.prepare(`SELECT * FROM ${f.table} ORDER BY id`).all();
+    f.lock(target.id);
+    const archivedWhileGenerating = await f.call(target.id,{archived:true},target.organizationETag);
+    assert.equal(archivedWhileGenerating.status,409);
+    assert.equal(archivedWhileGenerating.error.code,'SESSION_BUSY');
+    assert.equal((await f.call(moving.id,{beforeId:target.id},moving.organizationETag)).error.code,'SESSION_BUSY');
+    assert.deepEqual(f.db.prepare(`SELECT * FROM ${f.table} ORDER BY id`).all(),originalRows);
+    f.lock(undefined);
     let changes=0;const unsubscribe=applicationChanges.subscribe(e=>{if(e.topic==='sessions')changes++;});
     try{assert.equal((await f.call(moving.id,{beforeId:target.id},moving.organizationETag)).status,200);}finally{unsubscribe();}
     assert(changes>0);assert.deepEqual(f.list().map(s=>s.id).reverse(),[moving.id,...descending.filter(s=>s.id!==moving.id).map(s=>s.id)]);

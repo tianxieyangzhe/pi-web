@@ -47,7 +47,7 @@ function createServices() {
   });
   let sessionTools: ReturnType<typeof createSessionToolsService>;
   const nativeContext = createNativeContextService({changed:id=>execution.events.agent(id,{type:"context_changed"}),sessions:sessionRepository,projects:projectRepository,runtime:piSessionRuntime,assertWritable:assertSchemaCompatible,assertLease:execution.assertLease});
-  const projectSessions = createProjectSessionService({archives:sessionArchiveStore,openHistory:sessionOpenHistory,preview:value=>piSessionRuntime.preview(value),projects:projectRepository,sessions:sessionRepository,hasLease:execution.hasLease,operationRunning:id=>(sessionTools?.running(id)??false)||nativeContext.running(id),writable:()=>schemaCompatible,releaseHandle:id=>execution.close(id)});
+  const projectSessions = createProjectSessionService({archives:sessionArchiveStore,openHistory:sessionOpenHistory,imageLocked:id=>{const handle=piSessionRuntime.getHandle(id);return !!(handle&&piSessionRuntime.imageActivity(handle));},preview:value=>piSessionRuntime.preview(value),projects:projectRepository,sessions:sessionRepository,hasLease:execution.hasLease,operationRunning:id=>(sessionTools?.running(id)??false)||nativeContext.running(id),writable:()=>schemaCompatible,releaseHandle:id=>execution.close(id)});
   sessionTools = createSessionToolsService({prepareTools:prepareToolRun,sessions:sessionRepository,projects:projectRepository,runtime:piSessionRuntime,execution,assertWritable:assertSchemaCompatible,present:projectSessions.present,catalog,externalRunning:nativeContext.running});
   return {
     userAuthorizationVersion,

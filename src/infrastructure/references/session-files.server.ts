@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { DomainError } from '@/domain/errors';
 import { applicationConfigRoot } from '@/infrastructure/application-config-root';
 import { documentText } from './document-text.server';
@@ -18,13 +18,22 @@ function directory(target:string){
   try{fs.mkdirSync(target,{mode:0o700});}catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;}
   const stat=fs.lstatSync(target);if(stat.isSymbolicLink()||!stat.isDirectory())throw Error('附件目录身份无效');
 }
+function syncDirectory(target: string) {
+  const fd = fs.openSync(target, 'r');
+  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+}
 function immutable(target:string,bytes:Buffer,mutable=false){
-  let fd:number|undefined;
-  try{fd=fs.openSync(target,'wx',mutable?0o600:0o400);fs.writeFileSync(fd,bytes);fs.fsyncSync(fd);}
-  catch(error){
-    if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
-    const stat=fs.lstatSync(target);if(stat.isSymbolicLink()||!stat.isFile()||!mutable&&(stat.size!==bytes.length||!fs.readFileSync(target).equals(bytes)))throw Error('已有附件内容或身份不匹配');
-  }finally{if(fd!==undefined)fs.closeSync(fd);}
+  const temporary = `${target}.${randomUUID()}.tmp`;
+  const fd = fs.openSync(temporary, 'wx', mutable ? 0o600 : 0o400);
+  try {
+    try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    try { fs.linkSync(temporary, target); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      const stat = fs.lstatSync(target);
+      if (stat.isSymbolicLink() || !stat.isFile() || !mutable && (stat.size !== bytes.length || !fs.readFileSync(target).equals(bytes))) throw Error('已有附件内容或身份不匹配');
+    }
+  } finally { fs.unlinkSync(temporary); }
 }
 export function storeSessionFile(sessionId:string,name:string,data:string,root=sessionFilesRoot,mutable=false){
   try{
@@ -35,8 +44,30 @@ export function storeSessionFile(sessionId:string,name:string,data:string,root=s
     const originalPath=path.join(folder,`original${safeExtension}`);immutable(originalPath,bytes,mutable);
     const extracted=documentText(name,bytes);let readPath=originalPath;
     if(extracted.text!==undefined){readPath=path.join(folder,'content.txt');immutable(readPath,Buffer.from(extracted.text),mutable);}
+    for (const dir of [folder, scope, root, path.dirname(root)]) syncDirectory(dir);
     return {name,originalPath,readPath,note:extracted.note};
   }catch(error){if(error instanceof DomainError)throw error;throw new DomainError('REFERENCE_STORE_FAILED','无法安全保存或核验会话附件，请检查应用存储目录',500,true);}
+}
+export async function copySessionOriginals(sourceId: string, targetId: string, refs: ReadonlySet<string>, root = sessionFilesRoot) {
+  if (!refs.size) return;
+  const source = sessionFileDirectory(sourceId, root), target = sessionFileDirectory(targetId, root);
+  let owned = false;
+  try {
+    fs.mkdirSync(target, { mode: 0o700 });
+    owned = true;
+    for (const ref of refs) {
+      const file = await readableSessionFile(path.join(source, ref), source);
+      const destination = path.join(target, ref);
+      directory(path.dirname(destination));
+      immutable(destination, await fs.promises.readFile(file));
+      syncDirectory(path.dirname(destination));
+    }
+    syncDirectory(target);
+    syncDirectory(root);
+  } catch {
+    if (owned) fs.rmSync(target, { recursive: true, force: true });
+    throw new DomainError('REFERENCE_UNAVAILABLE', '无法复制派生分支所需的原图', 409, true);
+  }
 }
 // Extend guest access only to the actual runtime session, never the shared root.
 export function sessionAttachmentReadPolicy(check:CheckPath,sessionId:string,writable=false):CheckPath {

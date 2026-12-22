@@ -28,7 +28,7 @@ import { parseToolOptions, toolOptionsForDigest, type PrepareToolRun } from './t
 
 export function createWorkspaceService(d: { archives?:import('./ports/session-archive').SessionArchiveStore; prepareTools?: PrepareToolRun; findProject?:(id:string)=>import('@/domain/models').Project|null; assistants?:import("./ports/session-assistant").SessionAssistantAccess; contextFiles?:SessionContextFilesStore; readContextFile?:(workspaceId:string,reference:{projectId:string;path:string})=>{name:string;bytes:Buffer}; assertWritable?:()=>void; repository: WorkspaceRepository; directories: WorkspaceDirectories; runtime: Runtime; sessionFiles?:ReturnType<typeof import('./session-file-service').createSessionFileService>; openHistory?:import('./ports/session-open-history').SessionOpenHistory; preview?:(value:WorkspaceSession)=>import('@/domain/session-preview').SessionPreview; projectChanges?: (workspaceId:string,projectId:string)=>Promise<{isGitRepository:boolean;status:string;workingPatch:string;stagedPatch:string;truncated:boolean}>; listFiles?: (workspaceId:string,projectId:string,path:string)=>Promise<unknown>; readFile?: (workspaceId:string,projectId:string,path:string)=>Promise<import('@/domain/file-preview').FilePreview>; openFile?: (workspaceId:string,projectId:string,path:string)=>Promise<{opened:true}>; downloadFile?: (workspaceId:string,projectId:string,path:string)=>Promise<import('@/domain/file-preview').FileDownload>; resolveReference?: (workspaceId:string,reference:{projectId:string;path:string})=>ProjectReferenceTarget }) {
   const r=d.repository, rt=d.runtime;
-  const organization=createSessionOrganization('workspace',d.archives,{list:ownerId=>{assertVisibleWorkspace(ownerId);return r.sessions(ownerId);},reorder:r.reorderCreatedAt?(...args)=>r.reorderCreatedAt!(...args):undefined});
+  const organization=createSessionOrganization('workspace',d.archives,{assertWritable:assertImageUnlocked,list:ownerId=>{assertVisibleWorkspace(ownerId);return r.sessions(ownerId);},reorder:r.reorderCreatedAt?(...args)=>r.reorderCreatedAt!(...args):undefined});
   const running = new Map<string,{kind:'message'|'compact'|'model'|'context';done:Promise<void>;request?:RequestIdentity}>();
   const states = new Map<string,SessionState>();
   const stopping = new Set<string>();
@@ -64,10 +64,28 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
     if(prior.error)throw prior.error;
     return prior.promise as Promise<T>;
   }
-  function dto(value:WorkspaceSession):WorkspaceSessionDTO { const {nativeRef:_,endedAt:__,...base}=value;const status=presence.has(value.id)?'open' as const:'closed' as const;return {...base,...organization.view(value.workspaceId,value),lastOpenedAt:d.openHistory?.get({scope:'workspace',ownerId:value.workspaceId,sessionId:value.id})??null,...(d.preview?.(value)??{lastUserInput:null,lastActivityAt:value.createdAt,previewUnavailable:false}),status,allowedActions:isSessionDeleting(value.id)?[]:running.has(value.id)?running.get(value.id)?.kind==='message'?['read','steer','interrupt']:['read','inspect']:states.get(value.id)==='unavailable'?['read','inspect']:['read','send','end','inspect']}; }
+  function dto(value:WorkspaceSession):WorkspaceSessionDTO { const {nativeRef:_,endedAt:__,...base}=value;const status=presence.has(value.id)?'open' as const:'closed' as const;return {...base,...organization.view(value.workspaceId,value),lastOpenedAt:d.openHistory?.get({scope:'workspace',ownerId:value.workspaceId,sessionId:value.id})??null,...(d.preview?.(value)??{lastUserInput:null,lastActivityAt:value.createdAt,previewUnavailable:false}),status,allowedActions:isSessionDeleting(value.id)?[]:imageLocked(value.id)?['read','inspect']:running.has(value.id)?running.get(value.id)?.kind==='message'?['read','steer','interrupt']:['read','inspect']:states.get(value.id)==='unavailable'?['read','inspect']:['read','send','end','inspect']}; }
   async function release(id:string) { const observer=observed.get(id);observer?.unsubscribe();observed.delete(id);const handle=rt.getHandle(id);if(handle)await rt.close(handle); }
   const presence=new SessionPresence({busy:id=>isSessionDeleting(id)||running.has(id)||opened.has(id),release});
-  const events=new SessionEvents(presence,undefined,id=>({running:running.get(id)?.kind==='message',compacting:running.get(id)?.kind==='compact',steering:rt.getHandle(id)?rt.steeringQueue?.(rt.getHandle(id)!)??[]:[]}));
+  function imageLocked(id: string) {
+    const handle = rt.getHandle(id);
+    return !!(handle && rt.imageActivity?.(handle));
+  }
+  function assertImageUnlocked(id: string) {
+    if (imageLocked(id)) throw new DomainError('SESSION_BUSY', '正在处理图片，当前会话已锁定', 409, true);
+  }
+  const events=new SessionEvents(presence,undefined,id=>{
+    const handle = rt.getHandle(id);
+    return { running: running.get(id)?.kind === 'message', compacting: running.get(id)?.kind === 'compact' || !!(handle && rt.isCompacting?.(handle)),
+      ...(states.get(id) === 'unavailable' ? { status: 'unavailable' } : handle ? { status: 'ready' } : {}),
+      image: handle ? rt.imageActivity?.(handle) ?? null : null,
+      steering: handle ? rt.steeringQueue?.(handle) ?? [] : [] };
+  });
+  function observe(id: string, handle: object) {
+    if (observed.get(id)?.handle === handle) return;
+    observed.get(id)?.unsubscribe();
+    observed.set(id, { handle, unsubscribe: rt.subscribe?.(handle, event => events.agent(id, event)) ?? (() => {}) });
+  }
   async function handleFor(value:WorkspaceSession,requireActive=false) {
     assertSessionAvailable(value.id);
     if(ending.has(value.id))throw new DomainError('SESSION_BUSY','会话正在结束',409,true);
@@ -80,7 +98,7 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
         let handle=rt.getHandle(value.id,setup);
         if(handle&&!running.has(value.id)&&!rt.isBusy?.(handle))await rt.refreshModel?.(handle);
         if(!handle){if(value.nativeRef)handle=await rt.restore(setup);else {if(!rt.initializeProject)throw new DomainError('RUNTIME_ERROR','原生初始化不可用',503,true);handle=await rt.initializeProject(setup,ref=>r.bindNative(value.workspaceId,value.id,ref));}}
-        if(observed.get(value.id)?.handle!==handle){observed.get(value.id)?.unsubscribe();observed.set(value.id,{handle,unsubscribe:rt.subscribe?.(handle,event=>events.agent(value.id,event))??(()=>{})});}
+        observe(value.id, handle);
         return handle;
       })().finally(()=>opened.delete(value.id));opened.set(value.id,opening);
     }
@@ -197,7 +215,7 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
       if(running.has(id)||opened.has(id)||ending.has(id)||configuring.has(workspaceId))throw new DomainError('SESSION_BUSY','会话正在变化',409,true);
       if(!rt.models||!rt.switchModel)throw new DomainError('RUNTIME_ERROR','模型切换能力不可用',503,true);
       let finish!:()=>void;const done=new Promise<void>(resolve=>{finish=resolve;});running.set(id,{kind:'model',done});
-      const work=Promise.resolve().then(async()=>{await rt.switchModel!(input(scope(workspaceId,id)),{provider:body.provider as string,modelId:body.modelId as string,...(body.thinkingLevel!==undefined?{thinkingLevel:body.thinkingLevel as SessionThinkingLevel}:{})});states.set(id,'idle');}).finally(()=>{running.delete(id);finish();presence.settled(id);});
+      const work=Promise.resolve().then(async()=>{await rt.switchModel!(input(scope(workspaceId,id)),{provider:body.provider as string,modelId:body.modelId as string,...(body.thinkingLevel!==undefined?{thinkingLevel:body.thinkingLevel as SessionThinkingLevel}:{})});const handle=rt.getHandle(id);if(handle)observe(id,handle);states.set(id,'idle');}).finally(()=>{running.delete(id);finish();presence.settled(id);});
       requests.set(token,{hash,promise:work});
       await work;
       events.agent(id,{type:'model_changed'});
@@ -229,10 +247,15 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
       const acceptance=Promise.resolve().then(async()=>{
       try {
         const workspace=r.get(workspaceId)!;
-        const references=parseMessageReferences(body.references,new Set(workspace.projects.map(p=>p.id)),d.resolveReference?reference=>d.resolveReference!(workspaceId,reference):undefined);
+        const references=parseMessageReferences(body.references,new Set(workspace.projects.map(p=>p.id)),d.resolveReference?reference=>d.resolveReference!(workspaceId,reference):undefined,!guest);
         if (options && !d.prepareTools) throw new DomainError('TOOL_UNAVAILABLE','当前运行时未装配工具选择',409,true);
         const tools = options && await d.prepareTools!(options, fixed ? false : toolSearch === true, () => fixed ? { read: [...workspace.projects.map(project => project.rootPath), userDirectoryFor(guest!.name)], write: [userDirectoryFor(guest!.name)], siblingProjects: workspace.projects.map(project=>project.rootPath) } : workspace.projects.map(project => project.rootPath), fixed ? guestRuntimeCatalog() : undefined);
         const handle=await handleFor(value,true);
+        const imageRefs = references.flatMap(item => item.type === 'session_image' ? [item.ref] : []);
+        if (imageRefs.length) {
+          if (!rt.validateImageReferences) throw new DomainError('REFERENCE_UNAVAILABLE', '会话原图暂不可用', 503, true);
+          await rt.validateImageReferences(handle, imageRefs);
+        }
         if(body.webSearch===true){if(!rt.validateWebSearch)throw new DomainError('WEB_SEARCH_UNSUPPORTED','当前运行时不支持服务端搜索，请关闭联网搜索',422,true);rt.validateWebSearch(handle);}
         if(!fixed&&body.toolSearch===true){if(!rt.validateToolSearch)throw new DomainError('TOOL_SEARCH_UNAVAILABLE','当前运行时未装配工具搜索，请关闭工具搜索或重启服务',422,true);rt.validateToolSearch();}
         if(guest)userActivities.track(guest.userId,{abort(){void rt.interrupt(handle);},done});
@@ -274,7 +297,7 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
       requests.set(token,{hash,promise:work});
       steering.set(identity,work);return work;
     },
-    async interrupt(workspaceId:string,id:string){scope(workspaceId,id);if(running.has(id)&&running.get(id)?.kind!=='message')throw new DomainError('SESSION_BUSY','当前不是可中止的主请求',409,true);const handle=rt.getHandle(id);stopping.add(id);try{if(handle&&running.has(id)){await rt.interrupt(handle);await running.get(id)?.done;}return dto(scope(workspaceId,id));}finally{stopping.delete(id);}},
+    async interrupt(workspaceId:string,id:string){scope(workspaceId,id);assertImageUnlocked(id);if(running.has(id)&&running.get(id)?.kind!=='message')throw new DomainError('SESSION_BUSY','当前不是可中止的主请求',409,true);const handle=rt.getHandle(id);stopping.add(id);try{if(handle&&running.has(id)){await rt.interrupt(handle);await running.get(id)?.done;}return dto(scope(workspaceId,id));}finally{stopping.delete(id);}},
     async restore(workspaceId:string,id:string){const value=scope(workspaceId,id);if(running.has(id))throw new DomainError('SESSION_BUSY','会话正在运行',409,true);await handleFor(value);states.set(id,'idle');return dto(value);},
     async end(workspaceId:string,id:string) {
       const value=scope(workspaceId,id);
@@ -286,6 +309,7 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
     },
     async deleteSession(workspaceId:string,id:string) {
       scope(workspaceId,id,true);
+      assertImageUnlocked(id);
       return runSessionDeletion(id,async()=>{
         await Promise.allSettled([opened.get(id),closing.get(id)]);
         const handle=rt.getHandle(id),operation=running.get(id);

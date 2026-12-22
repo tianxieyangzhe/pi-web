@@ -1,12 +1,12 @@
 import { ModelRuntime, getAgentDir, resolveModelScopeWithDiagnostics } from '@earendil-works/pi-coding-agent';
 import path from 'node:path';
 import { DomainError } from '@/domain/errors';
+import { isImageProtocol } from '@/domain/model-settings';
 
 import { applicationConfigRoot } from '../application-config-root';
 export { applicationConfigRoot } from '../application-config-root';
 import { configurationSnapshot } from './configuration-files.server';
 export { selectConfiguration, type ConfigurationSource } from './configuration-files.server';
-export function isImageProtocolApi(api:string){return api==='openai-images-v1'||api==='google-generate-content-v1';}
 function configurationError(): never {
   throw new DomainError('MODEL_CONFIGURATION_ERROR', 'Pi 模型或默认设置配置无效，请检查启动目录中的配置文件', 503, true);
 }
@@ -30,6 +30,11 @@ export async function parseModelConfiguration({ models, settings }: ReturnType<t
   } catch { return configurationError(); }
   const defaults = typeof settings.value.defaultProvider === 'string' && typeof settings.value.defaultModel === 'string'
     ? { provider: settings.value.defaultProvider, modelId: settings.value.defaultModel } : null;
+  const { defaultImageProvider, defaultImageModel } = settings.value;
+  const imageDefault = typeof defaultImageProvider === 'string' && defaultImageProvider.trim()
+    && typeof defaultImageModel === 'string' && defaultImageModel.trim()
+    ? { provider: defaultImageProvider, modelId: defaultImageModel } : null;
+  const imageModels = runtime.getModels().filter(model => isImageProtocol(model.api));
   // Resolve Pi scope patterns against the catalog so enabled models without auth
   // remain visible as unavailable choices. Authentication is checked separately.
   const catalogRuntime = new Proxy(runtime, {
@@ -47,7 +52,7 @@ export async function parseModelConfiguration({ models, settings }: ReturnType<t
     httpIdleTimeoutMs: settings.value.httpIdleTimeoutMs,
     retry: settings.value.retry,
   };
-  return { runtime, defaults, sessionNetwork, models:permittedModels.filter(model=>!isImageProtocolApi(model.api)), imageModels:permittedModels.filter(model=>isImageProtocolApi(model.api)), configuration: { models: models.source, settings: settings.source } };
+  return { runtime, defaults, imageDefault, imageModels, sessionNetwork, models: permittedModels.filter(model => !isImageProtocol(model.api)), configuration: { models: models.source, settings: settings.source } };
 }
 export async function resolveConfiguredModel(configuration: Awaited<ReturnType<typeof loadModelConfiguration>>, selected?: { provider: string; modelId: string } | null) {
   const identity = selected ?? configuration.defaults;

@@ -31,6 +31,9 @@ export interface PiRuntimePort {
   validateWebSearch?(handle: PiSessionHandle): void;
   send(handle: PiSessionHandle, message: string, emit: (event: AgentEvent) => void, onAssistantStream?: () => void, references?: import("@/domain/message-references").ReferenceContent, allowProjectWrite?: boolean, webSearch?: boolean, toolSearch?: boolean, tools?: import('@/application/tool-catalog-service').ToolRun): Promise<void>;
   steer?(handle: PiSessionHandle, content: string): Promise<void>;
+  isCompacting?(handle: PiSessionHandle): boolean;
+  validateImageReferences?(handle: PiSessionHandle, refs: readonly string[]): Promise<void>;
+  imageActivity?(handle: PiSessionHandle): import("@/domain/conversation-images").ImageActivity | null;
   steeringQueue?(handle: PiSessionHandle): readonly string[];
   interrupt(handle: PiSessionHandle): Promise<void>;
   stopForDeletion?(handle: PiSessionHandle): Promise<void>;

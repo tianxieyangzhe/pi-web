@@ -11,10 +11,9 @@ import { useProjectSessionNavigation } from "./use-project-session-navigation";
 
 type ResourceKind = "agent" | "mcp";
 
-export function ProjectNavigation({ activity, deletingSessionId, onDeleteSession, projects, selection, navigation, projectsExpanded, onToggleProjects, creatingSessionProjectId, onNewProject, onNewScopedSession, onNewSession, workspaceNavigation, onCreateSession, onSessionSelect, onEditProject, onOpenResource, onImages, onUsers, settingsSelected, onSettings, usersSelected }: {
+export function ProjectNavigation({ activity, deletingSessionId, onDeleteSession, projects, selection, navigation, projectsExpanded, onToggleProjects, creatingSessionProjectId, onNewProject, onNewScopedSession, onNewSession, workspaceNavigation, onCreateSession, onSessionSelect, onEditProject, onOpenResource, onUsers, settingsSelected, onSettings, usersSelected }: {
   onUsers?: () => void;
   usersSelected?: boolean;
-  onImages?: () => void;
   activity: Record<string, string[] | null>;
   deletingSessionId: string | null;
   onDeleteSession: (projectId: string, sessionId: string, label: string) => void;
@@ -45,7 +44,6 @@ export function ProjectNavigation({ activity, deletingSessionId, onDeleteSession
           <div className="flex flex-col gap-2">
             {(isAdmin||recent)&&<Button variant="primary" className="w-full!" disabled={creatingSessionProjectId!==null} onClick={onNewSession}><Plus size={14} />新建会话</Button>}
             <Button variant="primary" className="w-full!" onClick={onNewScopedSession}><Plus size={14} />新建项目/工作区会话</Button>
-            <Button variant="primary" className="w-full!" onClick={onImages}>图片工作台</Button>
           </div>
         </div>
         <nav className="sidebar__nav" aria-label="项目导航">

@@ -21,7 +21,7 @@ const { createUserDirectories } = require('../src/infrastructure/auth/user-direc
 const { userPasswords } = require('../src/infrastructure/auth/user-passwords.server.ts');
 const { assertUserIntegrationReady } = require('../src/application/user-development-access.ts');
 const schema = readFileSync(join(__dirname, '../src/infrastructure/database/users-schema.sql'), 'utf8');
-const baseline = ['core-schema.sql', 'workspace-schema.sql', 'assistant-schema.sql', 'image-schema.sql'].map(name => readFileSync(join(__dirname, '../src/infrastructure/database', name), 'utf8')).join('\n');
+const baseline = ['core-schema.sql', 'workspace-schema.sql', 'assistant-schema.sql'].map(name => readFileSync(join(__dirname, '../src/infrastructure/database', name), 'utf8')).join('\n');
 const password = '123456';
 const client = () => randomBytes(32).toString('base64url');
 async function fixture(t, options = {}) {
@@ -411,7 +411,7 @@ test('startup register resets temporary user facts before auth/session HTTP and 
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'runtime', 'database'), { recursive: true });
   await mkdir(join(root, '.data'));
-  for (const name of ['core-schema.sql', 'workspace-schema.sql', 'assistant-schema.sql', 'image-schema.sql', 'image-schema-v1.sql', 'users-schema.sql', 'guest-sessions-schema.sql']) {
+  for (const name of ['core-schema.sql', 'workspace-schema.sql', 'assistant-schema.sql', 'users-schema.sql', 'guest-sessions-schema.sql']) {
     await copyFile(join(__dirname, '../src/infrastructure/database', name), join(root, 'runtime/database', name));
   }
   await writeFile(join(root, 'settings.json'), '{}');

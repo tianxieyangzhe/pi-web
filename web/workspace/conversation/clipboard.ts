@@ -15,8 +15,9 @@ export function clipboardFiles(clipboard: Pick<DataTransfer, "items" | "getData"
     }
     return files;
   }
-  // Text-only pastes stay editable in the composer, regardless of their size.
-  return null;
+  const text = clipboard.getData('text/plain');
+  const lines = text.split(/\r\n|\r|\n/).length;
+  return lines > 10 ? [new File([text], `已粘贴 ${lines} 行.txt`, { type: 'text/plain' })] : null;
 }
 export function validateAttachments(files: readonly { size: number }[], projectCount: number) {
   if (files.length + projectCount > 10) throw new Error("最多选择 10 个参考文件");

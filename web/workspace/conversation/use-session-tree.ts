@@ -1,3 +1,4 @@
+import { imageToolWaiting, isImageTool, type ActiveImage, type ImageActivity, type ImageToolDetails } from '../../../src/domain/conversation-images';
 import {subscribeApplicationResource} from '../../api/application-events';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { subscribeSession, submitSessionMessage, submitSessionSteer, SessionMessageError, type SessionLease } from "../../api/session-events";
@@ -12,6 +13,7 @@ export type TemporaryNode = { retryOutput?: boolean; key: string; entryId: strin
 const empty: SessionTree = { entries: [], activeLeafId: null };
 export function useSessionTree(base: string | null, read: () => Promise<SessionTree>, changed?: () => Promise<void>) {
   const [tree, setTree] = useState<SessionTree>(empty), [temporary, setTemporary] = useState<TemporaryNode[]>([]);
+  const [imageActivity, setImageActivity] = useState<ImageActivity | null>(null);
   const [ready, setReady] = useState(false), [running, setRunning] = useState(false), [error, setError] = useState("");
   const [connection,setConnection]=useState<'open'|'closed'>('closed'),[compacting,setCompacting]=useState(false),[eventRevision,setEventRevision]=useState(0),[closed,setClosed]=useState(false);
   const [assistantRevision,setAssistantRevision]=useState(0);
@@ -41,7 +43,7 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
   },[base]);
   useEffect(()=>{setTree(empty);setTemporary([]);setClosed(false);setContextFiles({files:[],writeETag:''});setContextReady(false);},[base]);
   useEffect(() => {
-    setContextReady(false);setModelSearch([]);
+    setContextReady(false);setModelSearch([]);setImageActivity(null);
     setRunMetrics(null);metricsRequest.current=null;
     setTemporary([]); setSteeringQueue([]); setPendingText(""); setReady(false); setRunning(false); setError(""); lease.current = null;
     setConnection('closed');setCompacting(false);
@@ -95,6 +97,27 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
         if (event.sequence <= (seen.get(event.runId) ?? 0)) return;
         seen.set(event.runId, event.sequence);
       }
+      if (event.type === 'tool_execution_start') {
+        const { toolCallId, toolName, args } = event.payload as { toolCallId: string; toolName: string; args?: unknown };
+        if (isImageTool(toolName)) {
+          const activity: ActiveImage = { toolCallId, toolName, details: imageToolWaiting(args, Date.now()) };
+          setImageActivity(current => current?.active.some(item => item.toolCallId === toolCallId)
+            ? current : { active: [...(current?.active ?? []), activity] });
+        }
+      }
+      if (event.type === 'tool_execution_update') {
+        const { toolCallId, toolName, partialResult } = event.payload as { toolCallId: string; toolName: string; partialResult?: { details?: ImageToolDetails } };
+        const details = partialResult?.details;
+        if (isImageTool(toolName) && details?.kind === 'conversation-image') {
+          const activity: ActiveImage = { toolCallId, toolName, details };
+          setImageActivity(current => ({ active: [...(current?.active ?? []).filter(item => item.toolCallId !== toolCallId), activity] }));
+        }
+      }
+      if (event.type === 'tool_execution_end') {
+        const { toolCallId, toolName } = event.payload as { toolCallId: string; toolName: string };
+        if (isImageTool(toolName)) setImageActivity(current => current && ({ active: current.active.filter(item => item.toolCallId !== toolCallId) }));
+      }
+      if (['complete', 'error'].includes(event.type) || (event.type === 'session_state' && (event.payload as { state?: string }).state === 'idle')) setImageActivity(null);
       if(event.type==='model_search')setModelSearch(items=>[...items,event.payload as import('../../../src/domain/models').ModelSearchEvent]);
       if (event.type === 'run_started' || event.type === 'agent_settled' || event.type === 'complete' || event.type === 'error') activeRetry = undefined;
       if (activeRetry && event.type === 'agent_start' && event.runId) activeRetry.runId = event.runId;
@@ -179,7 +202,7 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
       });
     };
     const disconnect = subscribeSession(base, {
-      onReady: async opened => { if (disposed) return; lease.current = opened;metricsRequest.current=opened.runMetrics?.requestId??null;setRunMetrics(opened.runMetrics??null); setConnection('open');setReady(opened.status !== "unavailable"); setRunning(opened.activity?.running??opened.status === "running");setCompacting(opened.activity?.compacting??false);setSteeringQueue(opened.activity?.steering??[]);setEventRevision(n=>n+1); setError(opened.outcome === "REQUEST_UNKNOWN" ? "此前请求结果待核对。请打开检查面板核对 Pi 历史；确认后可解除阻塞。" : ""); subscribeSnapshots(); },
+      onReady: async opened => { if (disposed) return; lease.current = opened;metricsRequest.current=opened.runMetrics?.requestId??null;setRunMetrics(opened.runMetrics??null); setConnection('open');setImageActivity(opened.activity?.image??null);setReady(opened.status !== "unavailable"); setRunning(opened.activity?.running??opened.status === "running");setCompacting(opened.activity?.compacting??false);setSteeringQueue(opened.activity?.steering??[]);setEventRevision(n=>n+1); setError(opened.outcome === "REQUEST_UNKNOWN" ? "此前请求结果待核对。请打开检查面板核对 Pi 历史；确认后可解除阻塞。" : ""); subscribeSnapshots(); },
       onEvent: receive,
       onError: cause => { if (!disposed) setError(cause.message); },
       onDisconnect: () => {
@@ -192,7 +215,7 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
         filesReady = false;
         updateReady();
         lease.current = null;
-        setConnection('closed');setModelSearch([]);
+        setConnection('closed');setImageActivity(null);setModelSearch([]);
         setReady(false);
         setRunning(false);
         setCompacting(false);
@@ -248,5 +271,5 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
     setReady(true);setError("");setEventRevision(n => n + 1);
   }, [base]);
   const updateCompacting=useCallback((busy:boolean)=>{if(currentBase.current===base)setCompacting(busy);},[base]);
-  return { operationPending, runOperation, setCompacting:updateCompacting, assistantRevision, modelRevision, contextRevision: contextRevision + eventRevision, modelSearch, modelApplied, tree, temporary, steeringQueue, runMetrics, contextFiles:contextFiles.files, addContextFiles:(items:import('../../../src/domain/message-references').MessageReference[])=>changeContextFiles('POST',items),removeContextFile:(id:string)=>changeContextFiles('DELETE',id),ready:ready&&contextReady,connection,compacting,eventRevision,close:()=>setClosed(true), leaseId: lease.current?.leaseId ?? null, running, setRunning, pendingText, error, setError, send, refresh: useCallback(() => refreshRef.current(), []), retryOpen: () => {setClosed(false);setRetry(n => n + 1);} };
+  return { imageActivity, operationPending, runOperation, setCompacting:updateCompacting, assistantRevision, modelRevision, contextRevision: contextRevision + eventRevision, modelSearch, modelApplied, tree, temporary, steeringQueue, runMetrics, contextFiles:contextFiles.files, addContextFiles:(items:import('../../../src/domain/message-references').MessageReference[])=>changeContextFiles('POST',items),removeContextFile:(id:string)=>changeContextFiles('DELETE',id),ready:ready&&contextReady,connection,compacting,eventRevision,close:()=>setClosed(true), leaseId: lease.current?.leaseId ?? null, running, setRunning, pendingText, error, setError, send, refresh: useCallback(() => refreshRef.current(), []), retryOpen: () => {setClosed(false);setRetry(n => n + 1);} };
 }

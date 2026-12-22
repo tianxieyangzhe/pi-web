@@ -188,13 +188,16 @@ test('guest workspace message API runs administrator-granted controlled bash in 
   // The independent-project application message API uses the same controlled
   // implementation, and must write its result to its own guest-owned Pi tree.
   const sessions = require('../src/infrastructure/database/session-repository.ts').createSessionRepository(f.db);
-  const catalog = require('../src/application/catalog-service.ts').createCatalogService({ projects, agents: { list: () => [] }, mcps: { list: () => [] }, normalizeProjectRoot: value => value });
+  const agents = require('../src/infrastructure/database/agent-repository.ts').createAgentRepository(f.db);
+  const catalog = require('../src/application/catalog-service.ts').createCatalogService({ projects, agents, mcps: { list: () => [] }, normalizeProjectRoot: value => value });
   const projectSessions = require('../src/application/project-session-service.ts').createProjectSessionService({ projects, sessions });
   const execution = require('../src/application/session-execution-service.ts').createSessionExecutionService({ projects, sessions, catalog, runtime });
   const tools = require('../src/application/session-tools-service.ts').createSessionToolsService({ projects, sessions, catalog, runtime, execution, prepareTools: prepareToolRun, assertWritable() {}, present: value => value });
   const ps = as(() => projectSessions.create(project.id, {}, 'project-session'));
   const po = await as(() => execution.open(ps.id, 'open'));
   const ph = runtime.getHandle(ps.id);
+  assert.equal(ph.session.getToolDefinition('generate_image'), undefined);
+  assert.equal(ph.session.getToolDefinition('edit_image'), undefined);
   extraCleanups.push(async () => { as(() => execution.closeLease(ps.id, po.leaseId)); await runtime.close(ph); });
   let issued = false;
   ph.session.agent.streamFunction = () => {

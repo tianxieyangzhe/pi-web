@@ -53,7 +53,6 @@ test -e settings.json || cp examples/pi/settings.json settings.json
 ### 可选配置
 
 - **访客登录**　在 `settings.json` 中设置 `"hasGuest": true` 后重启。管理员账号和密码均为 `admin`，仍需限制网络访问。管理员可分配项目和工作区，同一时刻只允许一位访客在线。
-- **图片模型**　把[图片模型示例](models.images.example.json)里的供应商条目合并到 `models.json` 的 `providers`，配置可用模型和认证。
 
 ## 使用工作台
 
@@ -64,14 +63,14 @@ test -e settings.json || cp examples/pi/settings.json settings.json
 | 查看分支、压缩上下文、切换模型 | 打开[会话检查](docs/18-session-inspection.md)。工具和联网搜索也在这里按权限配置 |
 | 调整助手 | 在项目或工作区设置中[整理、预览并保存](docs/14-system-prompt-tags.md)自定义内容。下轮生效 |
 | 导出或派生会话 | 独立项目可在 Session 设置导出，派生仅提供 [API](docs/04-api.md#会话检查)。工作区暂不支持这两项 |
-| 处理文档与图片 | 查看 [Office 工具](docs/10-tools-design.md)和[图片工作台](docs/08-image-workbench-design.md) |
+| 处理文档与图片 | 查看 [Office 工具](docs/10-tools-design.md)和[会话图片创作](docs/08-conversation-images.md) |
 
 ## 数据目录
 
 从固定目录运行服务，让进程工作目录与 `INIT_CWD` 一致。更换运行目录可能导致读取另一份数据库或找不到原有会话。
 
 - `.data/` 保存 SQLite 数据库、Pi 会话、附件、引用、归档标记和打开时间。详见[目录清单](docs/02-data-model.md#运行数据目录)。
-- `users/` 保存个人文件，`images/` 保存图片资源。更新程序时一起保留。
+- `users/` 保存个人文件。历史安装的 `images/` 及其图片数据应在更新时保留。
 - 新库自动初始化。出现 `SCHEMA_INCOMPATIBLE` 时先核对版本和[兼容边界](docs/20-platform.md#数据库兼容)，不要删除旧库重新初始化。
 
 ## 桌面运行

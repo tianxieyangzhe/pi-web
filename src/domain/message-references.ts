@@ -1,16 +1,17 @@
 import { DomainError } from "./errors";
+import { imageReference } from './conversation-images';
 import { MAX_REFERENCE_FILE_BYTES, MAX_REFERENCE_TOTAL_BYTES, REFERENCE_SIZE_MESSAGE } from "./message-reference-limits";
 
 export type ProjectMessageReference = { projectId: string; path: string };
 export type ProjectReferenceTarget = { name: string; absolutePath: string };
-export type MessageReference = { name: string; data: string } | ProjectMessageReference;
-export type ReferenceContent = Array<{ type: "text"; text: string; referenceName?: string } | { type: "image"; data: string; mimeType: string } | { type: "file"; name: string; data: string }>;
+export type MessageReference = { name: string; data: string } | ProjectMessageReference | { imageRef: string };
+export type ReferenceContent = Array<{ type: "text"; text: string; referenceName?: string } | { type: "image"; data: string; mimeType: string } | { type: "file"; name: string; data: string } | { type: 'session_image'; ref: string }>;
 
 export function referenceNames(references?: readonly MessageReference[]): string[] {
-  return (references ?? []).map(item => "name" in item ? item.name : item.path.split(/[\\/]/).at(-1) ?? "").filter(Boolean);
+  return (references ?? []).map(item => "name" in item ? item.name : 'imageRef' in item ? '会话原图' : item.path.split(/[\\/]/).at(-1) ?? "").filter(Boolean);
 }
 
-export function parseMessageReferences(value: unknown, allowedProjectIds: ReadonlySet<string> = new Set(), resolveProject?: (reference: ProjectMessageReference) => ProjectReferenceTarget): ReferenceContent {
+export function parseMessageReferences(value: unknown, allowedProjectIds: ReadonlySet<string> = new Set(), resolveProject?: (reference: ProjectMessageReference) => ProjectReferenceTarget, allowSessionImages = false): ReferenceContent {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > 10) throw new DomainError("INVALID_REFERENCES", "参考文件最多选择 10 个", 400, true);
   const content: ReferenceContent = [];
@@ -18,6 +19,15 @@ export function parseMessageReferences(value: unknown, allowedProjectIds: Readon
   const seen = new Set<string>();
   for (const original of value) {
     const item = original;
+    if (item && typeof item === 'object' && !Array.isArray(item) && 'imageRef' in item) {
+      if (!allowSessionImages) throw new DomainError('REFERENCE_OUTSIDE_SCOPE', '当前会话不允许引用原图', 403, true);
+      if (Object.keys(item).length !== 1 || typeof item.imageRef !== 'string' || !imageReference.test(item.imageRef) || seen.has(item.imageRef)) {
+        throw new DomainError('INVALID_REFERENCES', '会话原图引用无效或重复', 400, true);
+      }
+      seen.add(item.imageRef);
+      content.push({ type: 'session_image', ref: item.imageRef });
+      continue;
+    }
     if (item && typeof item === "object" && !Array.isArray(item) && ("projectId" in item || "path" in item)) {
       const isProject = typeof item.projectId === "string" && Object.keys(item).every(key => key === "projectId" || key === "path");
       if (!isProject || typeof item.path !== "string" || !item.path || item.path.length > 4096) throw new DomainError("INVALID_REFERENCES", "参考文件格式无效", 400, true);

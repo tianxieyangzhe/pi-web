@@ -1,5 +1,6 @@
 import { useIdentity } from '../../auth/login-gate';
 import {Button} from '../../components/button';
+import { ImagePreviewDialog, PreviewDialog } from '../../components/preview-dialog';
 import { downloadFileInBrowser, openFileInManager } from '../../api/file-download';
 import { FileCodePreview } from './file-code-preview';
 import { Response } from '../conversation/ai-elements/response';
@@ -169,7 +170,7 @@ export function FileBrowser({ projectId, projectName, rootPath, onOpenFile, onDe
   );
 }
 
-export function FilePreviewPane({ projectName, rootPath, preview, line, onClose, onDownload, loadPdf, onSetReference, referenceDisabled=false, referenced=false, fileBase, personal = false, onPreviewUnavailable, onBack }: { onBack?:()=>void; onPreviewUnavailable?:(message:string)=>void; personal?: boolean; projectName: string; rootPath: string; preview: FilePreview; line?: number; onClose: () => void; onDownload: () => Promise<void>; loadPdf: (signal: AbortSignal) => Promise<Blob>; onSetReference?:()=>Promise<void>; referenceDisabled?:boolean; referenced?:boolean; fileBase?:string }) {
+export function FilePreviewPane({ projectName, rootPath, preview, line, onClose, onDownload, loadPdf, onSetReference, referenceDisabled=false, referenced=false, fileBase, personal = false, onPreviewUnavailable, standalone = false }: { onPreviewUnavailable?:(message:string)=>void; standalone?: boolean; personal?: boolean; projectName: string; rootPath: string; preview: FilePreview; line?: number; onClose: () => void; onDownload: () => Promise<void>; loadPdf: (signal: AbortSignal) => Promise<Blob>; onSetReference?:()=>Promise<void>; referenceDisabled?:boolean; referenced?:boolean; fileBase?:string }) {
   const identity=useIdentity();
   const [localHost,setLocalHost]=useState(false);
   useEffect(()=>{setLocalHost(['localhost','127.0.0.1'].includes(window.location.hostname));},[]);
@@ -209,25 +210,38 @@ export function FilePreviewPane({ projectName, rootPath, preview, line, onClose,
   const separator = rootPath.includes("\\") ? "\\" : "/";
   const absolutePath = rootPath ? `${normalizedRootPath || separator}${normalizedRootPath ? separator : ""}${preview.path.split(/[\\/]/).join(separator)}` : preview.path;
 
-  return (
+  const fileActions = <>
+    <Button className="file-preview-column__download" disabled={downloading} onClick={()=>void download()}>{downloading?'正在下载…':'下载原件'}</Button>
+    {fileBase&&!personal&&localHost&&identity?.user?.name==='admin'&&<Button type="button" disabled={opening} title="在后端所在机器的文件管理器中查看，主要适用于前后端同机" onClick={()=>void open()}>{opening?'正在打开…':'打开'}</Button>}
+    {onSetReference&&preview.format!=='binary'&&!(pdf?.preview===preview&&pdf.error)&&<Button type="button" disabled={settingReference||referenceDisabled||referenced} onClick={()=>void setReference()}>{settingReference?'正在设置…':referenced?'已设为参考文件':'设置参考文件'}</Button>}
+  </>;
+  if (preview.format === 'image' && pdf?.preview === preview && pdf.url) {
+    const error = openError || downloadError || referenceError;
+    return <ImagePreviewDialog image={{ src: pdf.url, name: preview.path }} onClose={onClose}
+      onError={() => setPdf({ preview, error: '图片无法解码，请下载原件查看' })} actions={<>
+        {fileActions}
+        {error && <p role="alert" className="min-w-0 break-words text-xs text-red-800">{error}</p>}
+      </>} />;
+  }
+
+  const previewContent=(
     <aside className="file-preview-column" aria-label="文件预览">
-      <header className="file-preview-column__header">
-        {onBack&&<Button type="button" onClick={onBack}>返回上一级</Button>}
-        <Button className="file-preview-column__download" disabled={downloading} onClick={()=>void download()}>{downloading?'正在下载…':'下载原件'}</Button>
-        {fileBase&&!personal&&localHost&&identity?.user?.name==='admin'&&<Button type="button" disabled={opening} title="在后端所在机器的文件管理器中查看，主要适用于前后端同机" onClick={()=>void open()}>{opening?'正在打开…':'打开'}</Button>}
-        {onSetReference&&preview.format!=='binary'&&!(pdf?.preview===preview&&pdf.error)&&<Button type="button" disabled={settingReference||referenceDisabled||referenced} onClick={()=>void setReference()}>{settingReference?'正在设置…':referenced?'已设为参考文件':'设置参考文件'}</Button>}
+      {!standalone&&<header className="file-preview-column__header">
+        {fileActions}
         <b>{projectName} · 文件预览</b>
         <Button variant="ghost" size="icon" aria-label="关闭文件预览" onClick={onClose}><X size={15} /></Button>
-      </header>
+      </header>}
       <div className="file-preview-column__path" title={absolutePath}>{absolutePath}</div>
       <ErrorToast message={openError} onDismiss={()=>setOpenError('')}/>
       <p className="px-3 text-xs text-slate-500">{preview.size===null?'大小未知':`${preview.size.toLocaleString()} 字节`}</p>
       <ErrorToast message={downloadError} onDismiss={()=>setDownloadError('')}/>
       <ErrorToast message={referenceError} onDismiss={()=>setReferenceError('')}/>
       {preview.notice&&<p role="status" className="px-3 py-2 text-xs text-slate-500">{preview.notice}</p>}
-      {preview.format==='image'?<div className="min-h-0 flex-1 overflow-auto p-3">{pdf?.preview===preview&&pdf.error?<ErrorToast message={`${pdf.error}，可下载原件查看。`}/>:pdf?.preview===preview&&pdf.url?<img src={pdf.url} alt={preview.path} className="mx-auto max-w-full object-contain" onError={()=>setPdf({preview,error:'图片无法解码，请下载原件查看'})}/>:<p role="status" className="text-sm text-slate-500">正在加载图片…</p>}</div>:preview.format==='pdf'?<div className="flex min-h-0 flex-1 flex-col px-3 pb-3">{pdf?.preview===preview&&pdf.error?<ErrorToast message={`${pdf.error}，可下载原件查看。`}/>:pdf?.preview===preview&&pdf.url?<iframe title={`${preview.path} · PDF预览`} src={pdf.url} className="min-h-80 w-full flex-1 border-0"/>:<p role="status" className="text-sm text-slate-500">正在加载PDF…</p>}</div>:['docx','xlsx','pptx'].includes(preview.format??'')?<div className="min-h-0 flex-1 overflow-auto p-4 text-sm text-slate-800">{preview.blocks?.map((block,index)=>block.type==='table'?<div key={index} className="my-3 overflow-auto"><table className="w-full border-collapse"><tbody>{block.rows.map((row,r)=><tr key={r}>{row.map((cell,c)=><td key={c} className="whitespace-pre-wrap border border-slate-300 p-2 align-top">{cell}</td>)}</tr>)}</tbody></table></div>:block.type==='heading'?<div key={index} role="heading" aria-level={block.level} className={`mb-2 mt-4 font-semibold ${block.level===1?'text-xl':block.level===2?'text-lg':'text-base'}`}>{block.text}</div>:block.type==='code'?<pre key={index} className="my-2 overflow-auto rounded bg-slate-100 p-3 font-mono text-xs whitespace-pre"><code>{block.text}</code></pre>:<p key={index} className="my-2 whitespace-pre-wrap">{block.text||'\u00a0'}</p>)}</div>:preview.format!=='binary'&&(line === undefined && /\.(?:md|markdown)$/i.test(preview.path)
+      {preview.format==='image'?<div className="min-h-0 flex-1 overflow-auto p-3">{pdf?.preview===preview&&pdf.error?<ErrorToast message={`${pdf.error}，可下载原件查看。`}/>:<p role="status" className="text-sm text-slate-500">正在加载图片…</p>}</div>:preview.format==='pdf'?<div className="flex min-h-0 flex-1 flex-col px-3 pb-3">{pdf?.preview===preview&&pdf.error?<ErrorToast message={`${pdf.error}，可下载原件查看。`}/>:pdf?.preview===preview&&pdf.url?<iframe title={`${preview.path} · PDF预览`} src={pdf.url} className="min-h-80 w-full flex-1 border-0"/>:<p role="status" className="text-sm text-slate-500">正在加载PDF…</p>}</div>:['docx','xlsx','pptx'].includes(preview.format??'')?<div className="min-h-0 flex-1 overflow-auto p-4 text-sm text-slate-800">{preview.blocks?.map((block,index)=>block.type==='table'?<div key={index} className="my-3 overflow-auto"><table className="w-full border-collapse"><tbody>{block.rows.map((row,r)=><tr key={r}>{row.map((cell,c)=><td key={c} className="whitespace-pre-wrap border border-slate-300 p-2 align-top">{cell}</td>)}</tr>)}</tbody></table></div>:block.type==='heading'?<div key={index} role="heading" aria-level={block.level} className={`mb-2 mt-4 font-semibold ${block.level===1?'text-xl':block.level===2?'text-lg':'text-base'}`}>{block.text}</div>:block.type==='code'?<pre key={index} className="my-2 overflow-auto rounded bg-slate-100 p-3 font-mono text-xs whitespace-pre"><code>{block.text}</code></pre>:<p key={index} className="my-2 whitespace-pre-wrap">{block.text||'\u00a0'}</p>)}</div>:preview.format!=='binary'&&(line === undefined && /\.(?:md|markdown)$/i.test(preview.path)
         ? <div className="min-h-0 flex-1 overflow-auto p-4 text-sm text-slate-800"><Response>{preview.content}</Response></div>
         : <FileCodePreview path={preview.path} content={preview.content} line={line}/>)}
     </aside>
   );
+  if (standalone) return <PreviewDialog name={preview.path} onClose={onClose} actions={fileActions}>{previewContent}</PreviewDialog>;
+  return previewContent;
 }

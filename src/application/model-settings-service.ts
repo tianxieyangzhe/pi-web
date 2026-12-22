@@ -125,7 +125,7 @@ function patchModels(config: Record<string, unknown>, body: Record<string, unkno
   return { ...config, providers: { ...providers, [id]: provider } };
 }
 function patchDefaults(config: Record<string, unknown>, body: Record<string, unknown>) {
-  assertKeys(body, ['provider', 'modelId', 'enabledModels']);
+  assertKeys(body, ['provider', 'modelId', 'enabledModels', 'imageDefault']);
   const patterns = body.enabledModels;
   if (!Array.isArray(patterns) || patterns.length > 512 || patterns.some(item => typeof item !== 'string' || !item.trim() || item.length > 512)) invalid('启用模型范围需要有效的 Pi 模型匹配规则');
   const settings = { ...config, enabledModels: patterns } as Record<string, unknown>;
@@ -136,6 +136,17 @@ function patchDefaults(config: Record<string, unknown>, body: Record<string, unk
     settings.defaultProvider = identity(body.provider);
     settings.defaultModel = identity(body.modelId);
   }
+  if (Object.hasOwn(body, 'imageDefault')) {
+    if (body.imageDefault === null) {
+      delete settings.defaultImageProvider;
+      delete settings.defaultImageModel;
+    } else {
+      const image = record(body.imageDefault);
+      if (Object.keys(image).some(key => key !== 'provider' && key !== 'modelId')) invalid('包含未知图片模型配置项');
+      settings.defaultImageProvider = identity(image.provider);
+      settings.defaultImageModel = identity(image.modelId);
+    }
+  }
   return settings;
 }
 
@@ -144,9 +155,14 @@ type Parsed = Awaited<ReturnType<typeof parseModelConfiguration>>;
 function defaultEnabled({ defaults, models }: Parsed) {
   return !!defaults && models.some(model => model.provider === defaults.provider && model.id === defaults.modelId);
 }
+function imageDefaultAvailable({ imageDefault, imageModels }: Parsed) {
+  return !!imageDefault && imageModels.some(model => model.provider === imageDefault.provider && model.id === imageDefault.modelId);
+}
 function view(snapshot: Snapshot, parsed: Parsed): ModelSettings {
   return {
     revision: configurationRevision(snapshot), source: snapshot.source, defaults: parsed.defaults,
+    imageDefault: parsed.imageDefault,
+    imageModels: parsed.imageModels.map(model => ({ provider: model.provider, modelId: model.id, name: model.name })),
     enabledModels: (snapshot.settings.value.enabledModels ?? []) as string[],
     providers: Object.entries(record(snapshot.models.value.providers)).map(([id, value]) => {
       const provider = record(value);
@@ -200,6 +216,11 @@ export function createModelSettingsService(root?: string, agentDir?: string) {
             ? '该供应商包含当前默认模型，请先更换或清除默认模型再删除'
             : '默认模型必须是已启用的对话模型';
           throw new DomainError('MODEL_NOT_FOUND', message, 422, true);
+        }
+        if (parsed.imageDefault && !imageDefaultAvailable(parsed) && (
+          defaults ? Object.hasOwn(body, 'imageDefault') : imageDefaultAvailable(await parseModelConfiguration(snapshot, agentDir))
+        )) {
+          throw new DomainError('MODEL_NOT_FOUND', '默认图片模型不可用，请先更换或清除默认图片模型', 422, true);
         }
         if (configurationRevision(read()) !== revision) configurationConflict();
         staged.commit();

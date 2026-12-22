@@ -27,7 +27,7 @@
 `TOOLS-007/011、PSES-028、UI-026`
 
 - 管理员可以多选或清空工具。组合不兼容时禁止发送。
-- 默认启用 `read`、`edit`、`write`、`bash`，本轮结束后恢复原配置。
+- 管理员默认启用 `read`、`edit`、`write`、`bash`、`generate_image`、`edit_image`，本轮结束后恢复原配置。
 - 访客使用管理员指定的工具集合。
 
 ### 路径与描述
@@ -81,7 +81,7 @@
 
 - 本文件维护Tools专属模型、API、架构及验收。
 - 01～05 和 21 保留入口，Workspace专属映射在06。
-- 不复制现有预览／下载或图片工作台流程。
+- 预览和下载复用现有文件入口。
 
 </details>
 
@@ -104,7 +104,7 @@
 | TOOLS-008 | 六工具调用同一个共享checkPath数组接口；<br>首次检查拒绝不执行工具，后续阶段拒绝停止并清理临时文件、不发布产物，返回一个失败路径及description；<br>允许结果静默放行，关闭决策不调用实际决策器。 |
 | TOOLS-009 | 未启用路径决策时read/edit/write完整继承SDK原始description、Schema和execute；<br>启用时才切换为受控description并注入路径检查，保留原生返回、差异和错误语义。 |
 | TOOLS-010 | 源文件、目标、图片、临时与派生输出由各工具识别检查；不以主path检查替代全部位置检查。 |
-| TOOLS-011 | 会话检查中提供全部工具与路径决策复选项，默认read/edit/write/bash；目录、请求配置及搜索组合规则符合§6。 |
+| TOOLS-011 | 会话检查中提供全部工具与路径决策复选项，管理员默认 read/edit/write/bash/generate_image/edit_image；目录、请求配置及搜索组合规则符合§6。 |
 | TOOLS-012 | 未启用路径决策使用普通描述，启用时整体替换为受控描述；<br>每个运行中的工具始终只有一个description，description切换、checkPath注入和工具快照保持同一模式，不追加或混用描述；<br>路径检查成功静默放行，失败才返回原因。 |
 
 </details>
@@ -471,7 +471,7 @@ type ToolCatalog = { items: ToolCatalogItem[] };
 - 工具目录在这两项说明中标注该限制。
 - 服务端不得因为GET /api/tools没有decisionEnabled而把两套description返回给客户端。
 
-- 默认read、edit、write、bash为选中，其余及决策未选。
+- 管理员默认选中 read、edit、write、bash、generate_image、edit_image，其余及决策未选。
 - incompatibleWith包含目录项id，双方对称。
 - 当前path_decision与bash不兼容，未知新工具不能自动声称兼容，注册时必须明确接入能力。
 - 该字段属于集成元数据，决策模块不维护工具白名单。
@@ -484,7 +484,7 @@ type ToolCatalog = { items: ToolCatalogItem[] };
 
 - Esc 关闭会话检查。原生checkbox带标签，页签复用共享Button。
 - 运行、压缩、停止、提交或不可发送时禁用配置，不影响文字steer与停止。
-- 首次进入显示默认四项；当前页面会话保留已提交／待提交选择，刷新或重新进入恢复默认。不是持久用户设置。
+- 首次进入显示默认工具；当前页面会话保留已提交／待提交选择，刷新或重新进入恢复默认。不是持久用户设置。
 - 评估了 [AI Elements PromptInput](https://elements.ai-sdk.dev/components/prompt-input) 的工具栏和动作菜单。
 - 当前会话检查使用项目既有 Button 和原生多选输入，面板内容通过 portal 展示，选择由当前会话输入区维护。
 
@@ -508,14 +508,14 @@ type ToolCatalog = { items: ToolCatalogItem[] };
 - 选中web_fetch时toolSearch必须true，未选中时必须false，不一致返回TOOL_CONFIGURATION_CONFLICT，不偷偷补回。
 - 页面将两者同步为同一选择，不维护两份互相冲突的草稿。
 - webSearch是供应商搜索能力，不属于Pi可配置工具项，仍使用其既有协议／能力校验，可与web_fetch组合。
-- 默认四工具不包括web_fetch。
+- 默认工具不包括web_fetch。
 
 - 服务端先校验工具目录、兼容组合和搜索一致性。
 - 只有decisionEnabled=true时，才按Session归属读取允许目录数组并校验路径规则可用性，规则初始化失败返回HTTP 409 PATH_RULES_UNAVAILABLE及description，不准备journal、不调用Pi。
 - 验证通过后再准备现有根请求journal。
 - 配置进入现有请求载荷摘要，普通工具名称顺序不影响幂等。
 - 同键异配置按既有IDEMPOTENCY_CONFLICT处理。
-- 无配置与显式默认四项按有效配置规范化为相同语义。
+- 无配置与显式默认工具按有效配置规范化为相同语义。
 - 现有幂等命中时返回原回执，不因为当前目录变化重新执行。
 - 原运行结果和unknown门禁保持。
 

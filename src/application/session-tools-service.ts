@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { parseMessageReferences } from '@/domain/message-references';
 import { DomainError } from '@/domain/errors';
 import type {SessionCatalogPort} from './ports/core';
 import type { Session } from '@/domain/models';
@@ -18,7 +19,7 @@ import { userActivities } from '@/infrastructure/auth/user-activities.server';
 import { guestRuntimeCatalog } from '@/bootstrap/tool-configuration.server';
 import { parseToolOptions, toolOptionsForDigest, type PrepareToolRun, type ToolRun } from './tool-catalog-service';
 
-type Execution = { events: Pick<import('./session-events').SessionEvents, 'agent'>; steer?:(id:string,content:string)=>Promise<void>; assertLease:(id:string,lease:string|null)=>void; hasLease:(id:string)=>boolean; open:(id:string,key:string,readOnly?:boolean)=>Promise<unknown>; interrupt:(id:string)=>Promise<void>; restore:(id:string)=>Promise<Session>; deleteSession?:(projectId:string,id:string)=>Promise<unknown>; accept:(id:string,content:string,references?:unknown,onSettled?:(error?:unknown)=>void,webSearch?:boolean,toolSearch?:boolean,tools?:ToolRun)=>{accepted:boolean;sessionId:string}; };
+type Execution = { observeHandle?:(id:string)=>void; events: Pick<import('./session-events').SessionEvents, 'agent'>; steer?:(id:string,content:string)=>Promise<void>; assertLease:(id:string,lease:string|null)=>void; hasLease:(id:string)=>boolean; open:(id:string,key:string,readOnly?:boolean)=>Promise<unknown>; interrupt:(id:string)=>Promise<void>; restore:(id:string)=>Promise<Session>; deleteSession?:(projectId:string,id:string)=>Promise<unknown>; accept:(id:string,content:string,references?:unknown,onSettled?:(error?:unknown)=>void,webSearch?:boolean,toolSearch?:boolean,tools?:ToolRun)=>{accepted:boolean;sessionId:string}; };
 export function createSessionToolsService(d: {
   sessions:SessionRepositoryPort; projects:ProjectRepositoryPort; runtime:PiRuntimePort & SessionToolsRuntimePort;
   execution:Execution; assertWritable:()=>void; prepareTools?: PrepareToolRun;
@@ -67,7 +68,7 @@ export function createSessionToolsService(d: {
       if(typeof body.provider!=='string'||!body.provider||body.provider.length>1024||typeof body.modelId!=='string'||!body.modelId||body.modelId.length>1024)throw new DomainError('INVALID_INPUT','请选择有效模型',400,true);
       const identity={provider:body.provider,modelId:body.modelId,...(body.thinkingLevel!==undefined?{thinkingLevel:body.thinkingLevel as SessionThinkingLevel}:{})};
       d.execution.assertLease(id,lease);
-      return run(projectId,id,'switch-model',key,identity,async input=>{editable(input);await d.runtime.switchModel(input,identity);d.sessions.updateRuntime(id,{state:"idle"});}).then(()=>modelView(projectId,id,lease));
+      return run(projectId,id,'switch-model',key,identity,async input=>{editable(input);await d.runtime.switchModel(input,identity);d.execution.observeHandle?.(id);d.sessions.updateRuntime(id,{state:"idle"});}).then(()=>modelView(projectId,id,lease));
     },
     fork(projectId:string,id:string,body:Record<string,unknown>,key:string) {
       exactFields(body,['entryId']);if(typeof body.entryId!=='string'||!body.entryId||body.entryId.length>128)throw new DomainError('INVALID_INPUT','请选择有效节点',400,true);
@@ -119,11 +120,21 @@ export function createSessionToolsService(d: {
         }catch(error){request.error=error;active.delete(operationId);finish();throw error;}
         return result;
       };
-      if (!options) return start();
-      if (!d.prepareTools) throw new DomainError('TOOL_UNAVAILABLE','当前运行时未装配工具选择',409,true);
+      const selectedImages = Array.isArray(body.references) ? body.references.filter(item => item && typeof item === 'object' && 'imageRef' in item) : [];
+      const imageRefs = parseMessageReferences(selectedImages, undefined, undefined, !guest).flatMap(item => item.type === 'session_image' ? [item.ref] : []);
+      if (!options && !imageRefs.length) return start();
+      if (options && !d.prepareTools) throw new DomainError('TOOL_UNAVAILABLE','当前运行时未装配工具选择',409,true);
       acquireSession(id);
       preparingTools.add(id);let preparationLocked=true;
-      const preparation=Promise.resolve().then(()=>d.prepareTools!(options, fixed ? false : body.toolSearch === true, () => fixed ? { read: [scope(projectId, id).workingDirectory, userDirectoryFor(caller!.user.name)], write: [userDirectoryFor(caller!.user.name)] } : [scope(projectId, id).workingDirectory], fixed ? guestRuntimeCatalog() : undefined)).then(tools => {
+      const preparation=Promise.resolve().then(async () => {
+        if (imageRefs.length) {
+          const handle = d.runtime.getHandle(id);
+          if (!handle) throw new DomainError('RUNTIME_NOT_OPEN', '请重新连接会话', 409, true);
+          if (!d.runtime.validateImageReferences) throw new DomainError('REFERENCE_UNAVAILABLE', '会话原图暂不可用', 503, true);
+          await d.runtime.validateImageReferences(handle, imageRefs);
+        }
+        return options && d.prepareTools!(options, fixed ? false : body.toolSearch === true, () => fixed ? { read: [scope(projectId, id).workingDirectory, userDirectoryFor(caller!.user.name)], write: [userDirectoryFor(caller!.user.name)] } : [scope(projectId, id).workingDirectory], fixed ? guestRuntimeCatalog() : undefined);
+      }).then(tools => {
         d.execution.assertLease(id, lease);
         d.assertWritable();
         editable(scope(projectId, id));

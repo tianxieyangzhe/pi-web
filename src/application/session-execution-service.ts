@@ -12,6 +12,8 @@ import type { SessionCatalogPort, SessionRepositoryPort } from "@/application/po
 import type { ProjectRepositoryPort } from "@/application/ports/catalog";
 import type { PiRuntimePort, SessionRuntimeInput } from "@/application/ports/pi-runtime";
 
+import { currentIdentity } from './user-actor';
+import { userFileContext } from './user-files-service';
 import { releaseSession, assertSessionAvailable, isSessionDeleting, runSessionDeletion, waitForSessionUnlock, sessionLocks as locks, acquireSession,acquireProjectWrite,projectWriteRoots } from "./session-lock";
 import { createProjectMessageTiming } from "./project-message-timing";
 import { parseMessageReferences, type ProjectMessageReference, type ProjectReferenceTarget } from "@/domain/message-references";
@@ -97,7 +99,17 @@ export function createSessionExecutionService(dependencies: {
   const observed = new Map<string, { handle: object; unsubscribe: () => void }>();
   const events = new SessionEvents({ assertLease, renew: (id, leaseId) => {
     assertLease(id, leaseId); leases.get(leaseId)!.expires = Date.now() + 120_000; schedule(id);
-  }, release: (id, leaseId) => { if (leases.get(leaseId)?.sessionId === id) { leases.delete(leaseId); schedule(id); } } },undefined,id=>({running:controls.has(id),compacting:!controls.has(id)&&locks.has(id),steering:runtime.getHandle(id)?runtime.steeringQueue?.(runtime.getHandle(id)!)??[]:[]}));
+  }, release: (id, leaseId) => { if (leases.get(leaseId)?.sessionId === id) { leases.delete(leaseId); schedule(id); } } },undefined,id=>{
+    const handle = runtime.getHandle(id);
+    return { running: controls.has(id), compacting: !!(handle && runtime.isCompacting?.(handle)),
+      ...(sessions.get(id)?.state === 'unavailable' ? { status: 'unavailable' } : handle ? { status: 'ready' } : {}),
+      image: handle ? runtime.imageActivity?.(handle) ?? null : null,
+      steering: handle ? runtime.steeringQueue?.(handle) ?? [] : [] };
+  });
+  function assertImageUnlocked(id: string) {
+    const handle = runtime.getHandle(id);
+    if (handle && runtime.imageActivity?.(handle)) throw new DomainError('SESSION_BUSY', '正在处理图片，当前会话已锁定', 409, true);
+  }
   function observe(id: string, handle: object) {
     if (observed.get(id)?.handle === handle) return;
     observed.get(id)?.unsubscribe();
@@ -126,14 +138,17 @@ export function createSessionExecutionService(dependencies: {
     if (value.mcpIds.length > 0) {
       throw new DomainError("MCP_RUNTIME_UNAVAILABLE", "MCP 客户端尚未安装", 503, true);
     }
+    const identity = currentIdentity();
+    const callerContext = identity && identity.user.name !== 'admin' ? userFileContext(identity.user.name) : undefined;
     return {
       session: { ...value, assistantConfiguration: role },
       projectName: project.name,
       assistantContext:projectAssistantContext(role,project),
       allowProjectRead: true,
-      nativeCodingTools: true,
+      nativeCodingTools: !callerContext,
       workingDirectory: project.rootPath,
-      allowProjectWrite,
+      allowProjectWrite: allowProjectWrite && !callerContext,
+      callerContext,
     };
   }
 
@@ -222,6 +237,7 @@ export function createSessionExecutionService(dependencies: {
       try { return await promise; } catch (error) { idempotency.delete(scopedKey); schedule(sessionId); throw error; }
     },
     events,
+    observeHandle(id: string) { const handle = runtime.getHandle(id); if (handle) observe(id, handle); },
     accept(sessionId: string, instruction: string, references?: unknown, onSettled?: (error?: unknown) => void, webSearch = false, toolSearch = false, tools?: import('./tool-catalog-service').ToolRun) {
       let failure:unknown;
       const source = this.send(sessionId, instruction, undefined, references, webSearch, toolSearch, error=>{failure=error;}, tools);
@@ -252,7 +268,7 @@ export function createSessionExecutionService(dependencies: {
       if (value.state === "unavailable") throw new DomainError("SESSION_RESTORE_REQUIRED", "项目工作线需要先恢复", 409, true);
 
       if (!runtime.getHandle(sessionId)) throw new DomainError("RUNTIME_NOT_OPEN", "请先打开项目会话", 409, true);
-      const referenceContent = parseMessageReferences(references, new Set([value.projectId]), dependencies.resolveProjectReference);
+      const referenceContent = parseMessageReferences(references, new Set([value.projectId]), dependencies.resolveProjectReference, (currentIdentity()?.user.name ?? 'admin') === 'admin');
       acquireSession(sessionId);
       const timing = createProjectMessageTiming(sessionId);
       timing("accepted");
@@ -281,6 +297,7 @@ export function createSessionExecutionService(dependencies: {
           yield metrics.started();
           const handle = runtime.getHandle(sessionId);
           if (!handle) throw new DomainError("RUNTIME_NOT_OPEN", "请先打开项目会话", 409, true);
+          observe(sessionId, handle);
           runtime.setAssistant?.(handle,input.session.assistantConfiguration,input.assistantContext);
           timing("handle_reused");
           control.handle = handle;
@@ -349,6 +366,7 @@ export function createSessionExecutionService(dependencies: {
     },
     async interrupt(sessionId: string) {
       assertSessionAvailable(sessionId);
+      assertImageUnlocked(sessionId);
       const value = session(sessionId);
       if (!["starting", "running", "interrupting"].includes(value.state)) {
         throw new DomainError("SESSION_NOT_RUNNING", "项目工作线当前没有运行任务", 409, true);
@@ -405,6 +423,7 @@ export function createSessionExecutionService(dependencies: {
     async deleteSession(projectId: string, sessionId: string) {
       const value = session(sessionId);
       if (value.projectId !== projectId) throw new DomainError('NOT_FOUND', '项目会话不存在', 404, true);
+      assertImageUnlocked(sessionId);
       return runSessionDeletion(sessionId,async()=>{
         clearTimer(sessionId);
         const control=controls.get(sessionId);

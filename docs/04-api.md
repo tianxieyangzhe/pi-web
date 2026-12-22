@@ -112,22 +112,9 @@
 
 整理结果须选用并显式保存。字段与冲突处理见 [14 提示词契约](14-system-prompt-tags.md#10-api-开发契约)。
 
-### 图片工作台
+### 会话图片创作
 
-[图片接口](08-image-workbench-design.md#4-api-契约) 使用 `/images` 前缀。完整动作见 [图片分派](../src/shared/protocol/image-api.server.ts)。
-
-| 操作 | 方法与路径 |
-| --- | --- |
-| 能力与事件 | `GET capabilities`、`GET events` |
-| 创建与首次提交 | `POST conversations`、`POST conversations/submit` |
-| 读取对话和草稿 | `GET conversations/:id`、`GET/PATCH conversations/:id/draft` |
-| 消息与新任务 | `GET/POST conversations/:id/messages`、`POST conversations/:id/tasks` |
-| 任务查询 | `GET tasks`、`GET tasks/:id`、`GET tasks/:id/import-candidates` |
-| 方案与执行 | 向 `tasks/:id/` 下的 `plans`、`confirm`、`interrupt` 发送 POST |
-| 引用和导入 | `POST tasks/:id/references`、`POST tasks/:id/import` |
-| 命令与执行 | `GET commands/:id`、`GET executions/:id`。两者均可向子路径 `restart` 发送 POST |
-| 资源与下载 | `GET assets`、`GET assets/:id/content`、`GET executions/:id/download`、`POST tasks/:id/download` |
-| 删除指定版本 | `DELETE tasks/:id/versions/:assetId` |
+[图片工具契约](08-conversation-images.md#工具与-api) 定义项目和工作区消息接口的 `{imageRef}` 参考项，并复用 SSE、原生树及会话文件读取接口。
 
 ## 字段与失败条件
 

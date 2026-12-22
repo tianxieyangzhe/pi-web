@@ -29,7 +29,7 @@
 | 查看、压缩、清空 | 查看只读，压缩追加原生结果，清空重设有效上下文 | 原生历史、助手和持续引用 |
 | 派生或导出 | 独立项目可复制根到节点的路径，或下载全树与活动分支 | 源会话不变，工作区未接入这两项 |
 | 访客操作 | 每次校验身份、授权和会话所有者 | 资源授权不转移管理员或其他访客的历史 |
-| 图片生成 | 首次提交创建对话，方案确认后执行，成功发布版本 | 失败保留已有版本，未提交草稿不建库记录 |
+| [会话图片创作](08-conversation-images.md) | 所属 Pi 回合中调用工具，保存图片后写入原生工具结果 | 失败或结果未确认写入本轮，回合结束后解锁 |
 
 ## 同步与恢复
 
@@ -299,7 +299,7 @@ SLIST-001同步适用于WorkspaceSessionDTO：增加通用 04 定义的lastUserI
 - 打开后的agent_start/agent_settled、compaction_start/compaction_end、context_changed（服务端完成收尾）、entry_link、错误和连接关闭事件驱动UI。
 - 首次订阅ready和重新连接先订阅后读一致快照，PUSH-002：树与参考清单直接接收共享推送。
 - 其他上下文/元数据仅按必要事件更新，禁止定时轮询。
-- SSE ready携带{connectionId,activity:{running:boolean,compacting:boolean}}当前运行活动快照，避免HTTP open到订阅之间遗漏终态。
+- SSE `ready` 携带当前运行活动，包括打开时的最新可用性、Pi 压缩状态和[会话图片活动](08-conversation-images.md#工具与-api)。模型切换创建新句柄时先绑定原生事件，再通知已恢复的可用性。
 - 连接关闭由明确事件通知，客户端仅在网络断线时自动重连，用户关闭后不自动重开。
 - 运行许可仍校验租约、归属、模型、互斥，错误表示操作结果，不是新的Session状态。
 - 历史end日志不再读取。
@@ -494,53 +494,9 @@ SLIST-001同步适用于WorkspaceSessionDTO：增加通用 04 定义的lastUserI
 
 </details>
 
-<details>
-<summary>图片任务与清理</summary>
+## 会话图片创作
 
-**IMG-036**
-
-- 用户终止沿用当前discussion／execution的failed终态及IMAGE_TASK_INTERRUPTED错误码、finished_at，不新增cancelled状态、表或历史记录。
-- interruptPending及interruptTarget由当前运行控制和活动记录派生，不作为持久模型。
-- 原图、ready产物、Pi树及失败文件保留，外部结果不明仍unknown。
-- IMG-037移除历史导航不删除持久会话或原生历史，任务列表显隐只在浏览器本地保存，不新增数据库字段。
-
-- IMG-033／IMG-035查看器缩放、旋转角度、矩形选区、画布预览背景色／棋盘格及两侧列显隐为浏览器本地状态，不是持久模型。
-- 不新增表、字段、派生图片资产或mask，操作不改写原文件。
-- 成果区按 IMG-049 读取当前任务 API 中全部未删除的 ready 图片版本，具体投影见 [5. 页面投影](08-image-workbench-design.md#5-页面投影)。
-
-**IMG-032**
-
-- 未首次发送的“新会话”只是浏览器内存中的输入、File引用及可选参数，不是持久conversation／task／draft，不分配Pi nativeRef、不建立Session文件、不创建服务端上传目录或临时文件。
-- 关闭／刷新可丢弃本地内容。
-- 只有首次发送受理后才使用现有三表及原生Pi身份。
-- 受理后的失败保留记录和文件，不能自动清理掩盖失败。
-- 沿用现有表及历史数据。
-
-**IMG-031任务列表投影**
-
-- title派生自所属Pi原生树中可靠关联该taskId的最后一次非空用户文字输入，按原生追加顺序取最新，不能使用assistant回复、LLM摘要、任务name或其他任务的输入替代。
-- 只有图片或空白文字的发送不覆盖已有文字标题。
-- 无可关联文字时title=null，页面显示“未输入文字”。
-- createdAt直接读取image_tasks.created_at，后续发送、修改方案及执行均不改变。
-- 标题不另建SQL字段、摘要或会话副本。
-- 新输入从原生image-command的taskId确定归属，旧输入按同一原生父链上image-command与image-input的commandId一致性确认。
-- 旧历史无法可靠关联时保留空值，不猜测、不回填用户库。
-- 原生树读取失败由API显式报告，不伪造标题。无需数据库迁移。
-
-- IMG-030只改变方案获取和应用编排，不新增表、外键或业务历史，不需要本次数据库迁移。
-- LLM原始结构化回复保留在所属Pi transcript。
-- 完整规划上下文为本次运行输入，不另建持久对象。
-- 应用校验后映射到以下现有当前plan／inputs／来源字段，originCommandId关联本次message，不再依赖toolCallId。
-
-- 启动清理使用Node原生performance.timeOrigin作为进程启动时间边界，只处理created_at严格早于该边界的当前讨论／执行／staging资源。
-- 同进程重复初始化不得修改本进程受理的记录。
-- 旧未结束讨论／执行置failed PROCESS_INTERRUPTED。
-- 已派发而外部不明的provider_outcome=unknown。
-- 未完成通知failed，staging资产missing。
-- 不扫描文件／Pi补成功，不自动续跑、重发或清理。
-- 状态只更新当前对象；已终结且通知已结束的执行在启动时保持原JSON及revision不变。
-
-</details>
+图片调用、会话占用、保存终态和中断恢复见 [08](08-conversation-images.md#工具与-api)。
 
 <a id="tools"></a>
 

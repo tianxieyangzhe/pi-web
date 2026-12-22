@@ -236,3 +236,50 @@ test('settings model API persists optional output verbosity only for Responses p
   view = await f.patch(patch('azure', null), view.revision);
   assert.equal(Object.hasOwn(stored('azure'), 'samplingParams'), false);
 });
+
+
+test('settings API saves and protects a separate default image model', async t => {
+  const f = await fixture(t);
+  f.write(f.local, 'models.json', { providers: {
+    test: provider,
+    images: { ...provider, api: 'openai-images-v1', models: [{ id: 'image-one' }, { id: 'chat-override', api: 'openai-responses' }] },
+    mixed: { ...provider, models: [{ id: 'image-override', api: 'google-generate-content-v1' }] },
+  } });
+  f.write(f.local, 'settings.json', { hasGuest: true, enabledModels: ['test/*'] });
+  const imageDefault = { provider: 'images', modelId: 'image-one' };
+  let view = await f.get();
+  assert.equal(view.imageDefault, null);
+  assert.deepEqual(view.imageModels.map(({ provider, modelId }) => ({ provider, modelId })), [
+    imageDefault, { provider: 'mixed', modelId: 'image-override' },
+  ]);
+  assert.deepEqual(view.models.map(model => model.modelId), ['first']);
+
+  const initialRevision = view.revision;
+  await f.patch({ ...defaults('first'), imageDefault: { provider: 'test', modelId: 'first' } }, view.revision, 422);
+  await f.patch({ ...defaults('first'), imageDefault: { provider: 'images' } }, view.revision, 400);
+  assert.equal((await f.get()).revision, initialRevision);
+  view = await f.patch({ ...defaults('first'), imageDefault }, view.revision);
+  assert.deepEqual(view.imageDefault, imageDefault);
+  const configuration = await f.loadModelConfiguration(f.local, f.global);
+  assert.deepEqual(configuration.imageDefault, imageDefault);
+  assert.deepEqual(configuration.defaults, { provider: 'test', modelId: 'first' });
+  assert.equal(f.read(f.local, 'settings.json').defaultImageProvider, 'images');
+  assert.equal(f.read(f.local, 'settings.json').defaultImageModel, 'image-one');
+  assert.equal(f.read(f.local, 'settings.json').hasGuest, true);
+  await f.patch({ ...defaults('first'), imageDefault: null }, initialRevision, 409);
+
+  await f.patch({ operation: 'delete-model', provider: 'images', id: 'image-one' }, view.revision, 422);
+  await f.patch({ operation: 'delete-provider', id: 'images' }, view.revision, 422);
+  await f.patch({ operation: 'provider', id: 'images', api: 'openai-responses' }, view.revision, 422);
+  assert.equal((await f.get()).revision, view.revision);
+  view = await f.patch(defaults('first', []), view.revision);
+  assert.deepEqual(view.imageDefault, imageDefault);
+  assert.ok(!view.models.some(model => model.modelId === 'image-one' || model.modelId === 'image-override'));
+
+  view = await f.patch({ ...defaults('first'), imageDefault: null }, view.revision);
+  assert.equal(view.imageDefault, null);
+  const settings = f.read(f.local, 'settings.json');
+  assert.equal(Object.hasOwn(settings, 'defaultImageProvider'), false);
+  assert.equal(Object.hasOwn(settings, 'defaultImageModel'), false);
+  await f.patch({ operation: 'delete-provider', id: 'images' }, view.revision);
+});

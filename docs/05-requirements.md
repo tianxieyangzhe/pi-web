@@ -19,7 +19,7 @@
 | [联网搜索与模型协议](07-model-protocols.md) | 内置搜索、应用端工具搜索、无搜索和协议适配 | SEARCH-001 |
 | [工具选择与 Office 文档](10-tools-design.md) | 工具目录、组合限制、Word、Excel、PDF 和文件提交 | TOOLS-001 |
 | [路径决策](09-path-decision-design.md) | 路径规则、通配符、批量判断与各工具接入 | PATH-001 |
-| [图片工作台](08-image-workbench-design.md) | 对话、任务、生成与修改、参考图、版本和下载 | IMG-001 |
+| [会话图片创作](08-conversation-images.md) | Pi 生图工具、输入图、Canvas、等待锁与会话文件 | IMG-101 |
 | [访客与访问权限](11-users-design.md) | 登录、访客管理、资源分配、会话隔离和个人文件 | USER-001 |
 | [运行维护与数据升级](20-platform.md) | 开发运行、配置边界、历史数据保护、退役功能与工程质量 | OPS-001 |
 | [独立发布与桌面打包](15-packaging.md) | 发布目录、桌面启动器、macOS 和 Windows 便携包 | OPS-006 |
@@ -121,7 +121,7 @@
 - [供应商管理](12-settings-design.md#供应商管理)　`SETTINGS-001/003`
 - [配置来源](12-settings-design.md#配置来源)　`SETTINGS-002、PCFG-001`
 - [模型能力](12-settings-design.md#模型能力)　`SETTINGS-004、PCFG-002`
-- [默认值与已有会话](12-settings-design.md#默认值与已有会话)　`PCFG-003、MCFG-002/003`
+- [默认值与已有会话](12-settings-design.md#默认值与已有会话)　`SETTINGS-005、PCFG-003、MCFG-002/003`
 
 </details>
 
@@ -153,13 +153,9 @@
 </details>
 
 <details>
-<summary>图片工作台</summary>
+<summary>会话图片创作</summary>
 
-- [进入与任务导航](08-image-workbench-design.md#进入与任务导航)　`IMG-001/002/031/032/037/038`
-- [讨论、生成和处理](08-image-workbench-design.md#讨论生成和处理)　`IMG-003/004/007/015/017/021/028/029/030/034/047/048`
-- [执行与失败恢复](08-image-workbench-design.md#执行与失败恢复)　`IMG-005/006/010/011/013/014/018/019/020/022/023/024/025/036/057`
-- [参考图、资产和版本](08-image-workbench-design.md#参考图资产和版本)　`IMG-008/009/016/026/027/049/050/051/052/053/056`
-- [画布与交互](08-image-workbench-design.md#画布与交互)　`IMG-012/033/035/039/040/041/042/043/044/045/046/054/055`
+- [工具、等待、输入和结果投影](08-conversation-images.md#需求与验收)　`IMG-101`～`IMG-105`
 
 </details>
 
@@ -212,7 +208,7 @@
 | 文件与技能入口 | 输入框移除项目引用和技能按钮，项目引用保留文件预览入口。工具和联网搜索成为检查页签 | [输入框](../web/workspace/conversation/prompt-input.tsx) · [检查](../web/workspace/inspector/session-inspection.tsx) |
 | MCP | 存在管理接口，连接测试返回 `MCP_RUNTIME_UNAVAILABLE`，未验收可用 | [连接测试](../src/app/api/mcps/[mcpId]/test/route.ts) |
 | 表数与版本 | 7 表、10 表是历史阶段。当前完整空库 13 表，助手选择直接保存在三类会话行 | [组合定义](../src/infrastructure/database/schema.server.ts) · [启动逻辑](../src/infrastructure/database/database.server.ts) |
-| 设置编号 | 旧项目 SETTINGS-001/002 只在 16 解释，管理员配置 SETTINGS-001～004 在 12。引用时同时写明专题 | [项目](16-project-navigation.md) · [管理员设置](12-settings-design.md) |
+| 设置编号 | 旧项目 SETTINGS-001/002 只在 16 解释，管理员配置 SETTINGS-001～005 在 12。引用时同时写明专题 | [项目](16-project-navigation.md) · [管理员设置](12-settings-design.md) |
 
 ## 验收口径
 

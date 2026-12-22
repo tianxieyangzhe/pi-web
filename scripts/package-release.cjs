@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
-const schemas=['core-schema.sql','workspace-schema.sql','assistant-schema.sql','image-schema.sql','image-schema-v1.sql','users-schema.sql','guest-sessions-schema.sql'];
+const schemas=['core-schema.sql','workspace-schema.sql','assistant-schema.sql','users-schema.sql','guest-sessions-schema.sql'];
 const documentFiles=['document-worker.cjs','assets/NotoSansSC.ttf','assets/OFL.txt'];
 function packageRelease(root,destination=path.join(root,'release'),{withoutNodeModules=false}={}){
  root=path.resolve(root);destination=path.resolve(destination);
@@ -39,7 +39,7 @@ function packageRelease(root,destination=path.join(root,'release'),{withoutNodeM
   fs.copyFileSync(path.join(tracedDocuments,file),target);
  }
  fs.mkdirSync(path.join(destination,'scripts'),{recursive:true});
- for(const name of ['start-systemd.sh','systemd.cjs','image-schema-preflight.cjs','upgrade-image-schema.cjs','image-version-preflight.cjs','upgrade-image-versions.cjs','upgrade-users-schema.cjs','upgrade-guest-sessions-schema.cjs'])fs.copyFileSync(path.join(root,'scripts',name),path.join(destination,'scripts',name));
+ for(const name of ['start-systemd.sh','systemd.cjs','upgrade-users-schema.cjs','upgrade-guest-sessions-schema.cjs'])fs.copyFileSync(path.join(root,'scripts',name),path.join(destination,'scripts',name));
  fs.writeFileSync(path.join(destination,'release.json'),JSON.stringify({generatedAt:new Date().toISOString(),dependencies:withoutNodeModules?'install-on-server':'included',platform:process.platform,arch:process.arch,node:process.versions.node,nodeModulesABI:process.versions.modules,buildId:fs.readFileSync(path.join(build,'BUILD_ID'),'utf8').trim()},null,2)+'\n');
  fs.writeFileSync(path.join(destination,'RUN.txt'),(withoutNodeModules?'First install locked production dependencies: npm ci --omit=dev\n':'')+'Run from this directory with compatible Node.js >=22.19.0:\n  HOSTNAME=0.0.0.0 PORT=3000 node server.js\nSet INIT_CWD to this directory if inherited from another npm command.\nKeep the deployment path stable; .data and Pi session identities must be preserved.\nProvide models.json/settings.json and credentials separately; no user data is included.\nBuild and run on compatible OS, architecture, libc and Node ABI.\n');
  return destination;

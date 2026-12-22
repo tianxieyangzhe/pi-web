@@ -221,6 +221,7 @@ PCFG-001 项目和工作区 Pi 会话创建或恢复时按本节选定的 settin
 | Project 导航折叠 | 通用导航触发器 | 官方 AI Elements 无匹配通用 App Shell Sidebar Trigger；沿用原生按钮与现有图标，导航重做时复核 |
 | 会话命令复制 | [Code Block / CodeBlockCopyButton](https://elements.ai-sdk.dev/components/code-block) | 官方按钮依赖代码块上下文，现有 Response 与 Bash 参数展示不使用 Shiki。由 `web/workspace/conversation/ai-elements/copy-code-button.tsx` 共用 Button，统一代码块渲染时复核。 |
 | 项目文件树与预览 | File Tree / Code Block | 只读且受 Project Path Guard 约束；Git 只是可选状态 |
+| 图片原图预览 | [AI Elements Image](https://elements.ai-sdk.dev/components/image) | 官方 Image 渲染生成图像。原图预览需要视口适配、模态关闭与文件操作，复用 `web/components/preview-dialog.tsx` 中的原生 dialog 和共享 Button。统一对话框组件接入时复核。 |
 | 会话与输入错误气泡 | 通用错误通知 | 已检索官方 [AI Elements 组件目录](https://elements.ai-sdk.dev/components)，Confirmation 表达审批，未发现通用 Toast。<br>使用 `web/workspace/conversation/error-toast.tsx` 共享 Feature Wrapper，以 React portal、原生 alert 和关闭/重试按钮显示现有错误；<br>引入统一通知基础组件时复核。 |
 | 本轮参考文件 | [Prompt Input Attachments](https://elements.ai-sdk.dev/components/prompt-input) / [File Tree](https://elements.ai-sdk.dev/components/file-tree) | 官方附件组件面向浏览器上传、File Tree 只提供树投影，均未覆盖本项目的草稿门禁及服务端项目范围；<br>沿用 Composer Feature Wrapper、原生多文件输入和模态目录浏览。<br>统一基础组件支持这些门禁时复核。 |
 | 项目对话输入与发送快捷键 | Prompt Input | 已检索官方 [Prompt Input](https://elements.ai-sdk.dev/components/prompt-input)：提供文本输入和 Enter 发送/Shift+Enter 换行，语义符合原有键位习惯；<br>组件还引入项目未使用的 AI SDK/shadcn 输入依赖，且不能直接承载现有会话草稿与运行门禁。<br>保留 `web/workspace/conversation/prompt-input.tsx` Feature Wrapper；<br>PSES-010 的光标内联附件由 `inline-composer-editor.tsx` 使用原生 contentEditable/Selection/Range 承载，官方 Prompt Input Attachments 未提供本项目所需的混合光标文档与项目文件引用，故不引入依赖。<br>DOM 仅承载浏览器草稿，不构成持久消息。<br>Enter 发送、Shift+Enter 换行，并同时检查 composition 状态、`nativeEvent.isComposing` 与旧浏览器 `keyCode=229`，防止候选确认误发。<br>浏览器输入法覆盖或统一基础输入组件接入时复核 |
@@ -446,14 +447,9 @@ PCFG-001 项目和工作区 Pi 会话创建或恢复时按本节选定的 settin
 
 </details>
 
-## 图片工作台
+## 会话图片创作
 
-<details>
-<summary>展开详细规则</summary>
-
-图片工作台专属架构与 Pi 归属见 [《图片工作台设计》](08-image-workbench-design.md#2-架构与-pi-归属)。
-
-</details>
+项目与工作区的图片创作归当前 Pi Session。工具在原生回合执行，原件归会话文件目录，详见 [08](08-conversation-images.md#模型与归属)。
 
 ## 按需求编号查补充规则
 

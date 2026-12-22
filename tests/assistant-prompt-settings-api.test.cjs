@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),Database=
 const original=Module._load;let guest=false;
 const actor={currentIdentity:()=>null,assertAdminActor(){if(guest){const {DomainError}=require('../src/domain/errors.ts');throw new DomainError('FORBIDDEN','仅管理员',403,true);}},withUserRequest:(_request,work)=>work(),assertVisibleProject(){},assertVisibleWorkspace(){},guestModeEnabled:()=>false};
 Module._load=function(name,...args){if(name==='@/application/user-actor'||name==='./user-actor')return actor;return original.call(this,name,...args);};
-const {usersTargetSchema,imageTargetSchema}=require('../src/infrastructure/database/schema.server.ts');
+const {usersTargetSchema,targetSchema}=require('../src/infrastructure/database/schema.server.ts');
 const {matchesTargetSchema}=require('../src/infrastructure/database/schema-compatibility.ts');
 const {createAgentRepository}=require('../src/infrastructure/database/agent-repository.ts');
 const {createWorkspaceRepository}=require('../src/infrastructure/database/workspace-repository.ts');
@@ -19,7 +19,7 @@ const node=(text,tag='description')=>({tag,text,children:[]});
 function fixture(generate=async()=>[node('generated')]){
  const db=new Database(':memory:');db.pragma('foreign_keys=ON');db.exec(usersTargetSchema);
  db.prepare("INSERT INTO projects VALUES('p','P',NULL,'code','/tmp/p','active','t','t')").run();db.prepare("INSERT INTO projects VALUES('q','Q',NULL,'code','/tmp/q','active','t','t')").run();
- const compatible=matchesTargetSchema(db,imageTargetSchema,true);
+ const compatible=matchesTargetSchema(db,targetSchema,true);
  const agents=createAgentRepository(db,()=>{if(!compatible)throw Error('Current database rejected by core schema gate');}),workspaces=createWorkspaceRepository(db),sessions=createSessionRepository(db);
  const w=workspaces.save(null,{name:'Workspace',projects:[{rootPath:'/tmp/a'},{rootPath:'/tmp/b'}]},'w');
  const settings=createPromptSettingsService({agents,generate,preview:async(a,cwd,xml)=>JSON.stringify({mode:a.promptMode,basePrompt:a.basePrompt,cwd,xml})}),api=createPromptSettingsApi(settings),scope={kind:'project',id:'p'};

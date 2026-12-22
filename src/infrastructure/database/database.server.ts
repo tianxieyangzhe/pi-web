@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DomainError } from "@/domain/errors";
 import {matchesTargetSchema} from './schema-compatibility';
-import { targetSchema, imageTargetSchema, previousImageTargetSchema, usersSchema, usersTargetSchema } from "./schema.server";
+import { targetSchema, usersSchema, usersTargetSchema } from "./schema.server";
 import { matchesUserSchema } from './user-schema-compatibility';
 import { initializeAdmin } from './user-repository';
 const building = process.env.NEXT_PHASE === "phase-production-build";
@@ -15,8 +15,11 @@ const exists = !building && fs.existsSync(databasePath);
 let compatible = !exists;
 if (exists) {
   const inspection = new Database(databasePath, { readonly: true, fileMustExist: true });
-  compatible=matchesTargetSchema(inspection,targetSchema,true)||matchesTargetSchema(inspection,imageTargetSchema,true)||matchesTargetSchema(inspection,previousImageTargetSchema,true);
-  inspection.close();
+  try {
+    compatible = matchesTargetSchema(inspection, targetSchema, true, true);
+  } finally {
+    inspection.close();
+  }
 }
 if (!building && !exists) fs.mkdirSync(path.dirname(databasePath), { recursive: true });
 export const database = new Database(building ? ":memory:" : databasePath, { readonly: !compatible });
@@ -30,6 +33,5 @@ if (compatible) {
   const hasTables = database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().length > 0;
   if (!hasTables) database.transaction(() => { database.exec(usersTargetSchema); initializeAdmin(database); }).immediate();
 }
-export const imageSchemaCompatible=compatible&&matchesTargetSchema(database,imageTargetSchema,true);
 export const userSchemaCompatible=compatible&&matchesUserSchema(database,usersSchema);
 export function getDatabasePath() { return databasePath; }
