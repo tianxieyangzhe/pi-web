@@ -14,13 +14,13 @@ export function PreviewDialog({ name, onClose, actions, children }: { name: stri
   }
   return <dialog ref={dialog} aria-label={name} onCancel={event => { event.preventDefault(); dismiss(); }}
     onClick={event => { if (event.target === event.currentTarget) dismiss(); }}
-    className="m-auto max-h-[92dvh] max-w-[94vw] overflow-auto rounded-xl bg-white p-0 shadow-xl backdrop:bg-black/70">
+    className="preview-dialog m-auto max-h-[92dvh] max-w-[94vw] overflow-auto rounded-xl bg-white p-0 shadow-xl backdrop:bg-black/70">
     <div className="grid min-w-0 gap-2 p-3">
+      {children}
       <div className="flex flex-wrap items-center gap-2">
         {actions}
         <Button type="button" className="ml-auto" onClick={dismiss}>关闭</Button>
       </div>
-      {children}
     </div>
   </dialog>;
 }

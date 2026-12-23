@@ -1,7 +1,7 @@
 import { imageToolWaiting, isImageTool, readSessionImageLabel, sessionImageUrl, type ActiveImage, type ImageToolDetails } from '../../../../src/domain/conversation-images';
 import { ConversationImages, ImageResultStatus, ImageToolProjection } from '../conversation-images';
 import { memo, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LoaderCircle } from "lucide-react";
+import { Bot, LoaderCircle } from "lucide-react";
 import type { SessionTree } from "../../../domain/models";
 import { Button } from "../../../components/button";
 import { Response } from "../ai-elements/response";
@@ -36,6 +36,11 @@ function RetryDetails({ group, live }: { group?: RetryGroup; live?: TemporaryNod
     {live && <Raw value={live.events} />}
   </Disclosure>;
 }
+function inputExcerpt(content: unknown) {
+  const text = contentBlocks(content).filter(block => block.type === 'text').map(block => block.text).join('\n').trim();
+  return text.slice(0, 320) || '图片或附件';
+}
+
 function UserMessage({ children }: { children: ReactNode }) {
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -53,12 +58,15 @@ function UserMessage({ children }: { children: ReactNode }) {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  return <div className="conversation-user-layout min-w-0">
-    <article className="conversation-user w-fit min-w-0 text-left">
-      <div ref={body} className="conversation-user-body">
-        <div className="conversation-user-content grid min-w-0 gap-1">{children}</div>
-      </div>
-    </article>
+  return <div className="flex min-w-0 items-start gap-2 py-9">
+    <Bot aria-hidden="true" size={24} className="mt-[9px] shrink-0 text-emerald-700" />
+    <div className="conversation-user-layout min-w-0 flex-1">
+      <article className="conversation-user w-fit min-w-0 text-left">
+        <div ref={body} className="conversation-user-body">
+          <div className="conversation-user-content grid min-w-0 gap-1">{children}</div>
+        </div>
+      </article>
+    </div>
   </div>;
 }
 function UserInputPreview({children}:{children:ReactNode}) {
@@ -266,7 +274,7 @@ const ConversationContent = memo(function ConversationContent({ tree, temporary,
     })}><Raw value={value}/>{events&&<Disclosure title="完整工具事件"><Raw value={events}/></Disclosure>}</Disclosure>;
   }
   const projection = useMemo(() => referenceTreeProjection(tree), [tree]);
-  type Row={user?:boolean;answer?:boolean;key:string;content:ReactNode;image?:ReactNode;imageCalls?:ReturnType<typeof contentBlocks>;calls:Map<string,string>;returned:Set<string>;failed:boolean;process?:boolean;entryId?:string;parentId?:string|null;runId?:string|null};
+  type Row={input?:string;answer?:boolean;key:string;content:ReactNode;image?:ReactNode;imageCalls?:ReturnType<typeof contentBlocks>;calls:Map<string,string>;returned:Set<string>;failed:boolean;process?:boolean;entryId?:string;parentId?:string|null;runId?:string|null};
   const childCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const {entry} of tree.entries) if (entry.parentId) counts.set(entry.parentId, (counts.get(entry.parentId) ?? 0) + 1);
@@ -314,7 +322,7 @@ const ConversationContent = memo(function ConversationContent({ tree, temporary,
       const content = <div key={entry.id} data-entry-id={entry.id} className="grid min-w-0 gap-1">
         {user ? <UserMessage>{bodyContent}</UserMessage> : <article className="grid min-w-0 gap-1">{bodyContent}</article>}
       </div>;
-      rows.push({user:role==='user',answer:role==='assistant'&&contentBlocks(message?.content).some(block=>block.type==='text'&&block.text?.trim()),key:entry.id,content,image:tool ? imageProjection(message) : undefined,...activity(message,entry.id),...imageCalls(message),process:entry.type==='custom'||entry.type==='custom_message',entryId:entry.id,parentId:entry.parentId});
+      rows.push({input:user ? inputExcerpt(message?.content) : undefined,answer:role==='assistant'&&contentBlocks(message?.content).some(block=>block.type==='text'&&block.text?.trim()),key:entry.id,content,image:tool ? imageProjection(message) : undefined,...activity(message,entry.id),...imageCalls(message),process:entry.type==='custom'||entry.type==='custom_message',entryId:entry.id,parentId:entry.parentId});
     }
     return rows;
   }, [projection, attemptsById, expandedTools]);
@@ -322,7 +330,7 @@ const ConversationContent = memo(function ConversationContent({ tree, temporary,
     const group = attemptsById.get(row.key);
     return group ? { ...row, content: <RetryDetails group={group} live={liveRetries.get(row.key)} /> } : row;
   });
-    if(pendingText)rows.push({key:'pending-input',calls:new Map(),returned:new Set(),failed:false,content:<UserMessage><span className="text-xs text-slate-600">等待原生输入事件确认</span><UserInputPreview><div className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{pendingText}</div></UserInputPreview></UserMessage>});
+    if(pendingText)rows.push({input:inputExcerpt(pendingText),key:'pending-input',calls:new Map(),returned:new Set(),failed:false,content:<UserMessage><span className="text-xs text-slate-600">等待原生输入事件确认</span><UserInputPreview><div className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{pendingText}</div></UserInputPreview></UserMessage>});
     for(const item of visibleTemporary) {
       if(item.events.some(event=>event.type==='model_search')){rows.push({key:item.key,content:modelSearch,calls:new Map(),returned:new Set(),failed:false});continue;}
       const originalMessage = temporaryMessage(item);
@@ -351,7 +359,7 @@ const ConversationContent = memo(function ConversationContent({ tree, temporary,
           image = imageProjection({ ...tool, ...(tool.result as Record<string, unknown> | undefined) });
         }
       }
-      rows.push({user:message?.role==='user',answer:message?.role==='assistant'&&hasText,key:item.key,content,image,...details,...imageCalls(message),process:message?.role==='custom',entryId:item.entryId??undefined,runId:item.events.find(event=>event.runId)?.runId});
+      rows.push({input:message?.role==='user' ? inputExcerpt(message.content) : undefined,answer:message?.role==='assistant'&&hasText,key:item.key,content,image,...details,...imageCalls(message),process:message?.role==='custom',entryId:item.entryId??undefined,runId:item.events.find(event=>event.runId)?.runId});
     }
     // Preserve receive order through temporary-to-persisted identity transitions.
     const displayKeys=new Set(rows.map(row=>row.key));
@@ -414,7 +422,7 @@ const ConversationContent = memo(function ConversationContent({ tree, temporary,
 
   return <section className="flex min-w-0 flex-col gap-2" aria-label="Pi Session Tree 对话流">
     {groups.map(group=>{
-      if(group.calls.size===0)return group.rows.map(row=><div className="min-w-0" style={{contentVisibility:'auto',containIntrinsicSize:'auto 80px'}} key={row.key}>{row.content}{row.image}</div>);
+      if(group.calls.size===0)return group.rows.map(row=><div className="min-w-0" data-overview-input={row.input} style={{contentVisibility:'auto',containIntrinsicSize:'auto 80px'}} key={row.key}>{row.content}{row.image}</div>);
       const firstCall=group.calls.keys().next().value!;
       const occurrence=toolGroupOccurrences.get(firstCall)??0;
       toolGroupOccurrences.set(firstCall,occurrence+1);

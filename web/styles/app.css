@@ -97,6 +97,15 @@ textarea { font: inherit; }
 }
 .conversation-column { width: 100%; max-width: var(--conversation-column-width, 62rem); min-width: 0; margin-inline: auto; }
 .conversation-header { border-block-end: 1px solid var(--conversation-rule); }
+.conversation-overview {
+  position: absolute;
+  inset-inline-start: clamp(1px, calc(1.5% - 6px), 12px);
+  padding-inline-start: 6px;
+  width: min(36px, var(--conversation-gutter));
+  cursor: pointer;
+  user-select: none;
+}
+.conversation-overview span { flex-shrink: 0; }
 .conversation-dock {
   --conversation-column-width: calc(62rem + 8px);
   padding-inline: calc(var(--conversation-gutter) - 4px);
@@ -117,13 +126,12 @@ textarea { font: inherit; }
 .conversation-user-layout { container-type: inline-size; }
 .conversation-user {
   max-inline-size: min(100%, 44rem);
-  margin-block: 12px;
   padding-inline-start: 8px;
 }
 .conversation-user-body {
   position: relative;
   border-radius: 16px;
-  background: #f1f2f4;
+  background: #dcf5e6;
   color: var(--color-zinc-800);
 }
 .conversation-user-content {
@@ -226,6 +234,15 @@ textarea { font: inherit; }
 .check-list { display: grid; gap: 8px; max-height: 220px; overflow: auto; margin: 16px 0; padding: 10px; border: 1px solid #e4e4e7; }
 .check-list label { display: flex; align-items: center; gap: 8px; margin: 0; }
 .modal footer { justify-content: flex-end; margin-top: 16px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .preview-dialog[open] { animation: preview-dialog-enter 180ms ease-out; }
+}
+@keyframes preview-dialog-enter {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
 .spin { animation: spin 1s linear infinite; }
 .conversation-image-placeholder {
   background-color: #e3edf7;

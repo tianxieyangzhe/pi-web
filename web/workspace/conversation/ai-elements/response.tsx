@@ -2,6 +2,7 @@ import { memo, createContext, useContext, type ReactNode } from "react";
 import { protectHtml, renderHtml } from './response-html';
 import { ResponseImage } from './response-image';
 import { CopyCodeButton } from './copy-code-button';
+import { MermaidDiagram } from './mermaid-diagram';
 import katex from "katex";
 import { protectMath, type Formula } from "./math";
 
@@ -147,8 +148,14 @@ function renderBlocks(source: string, prefix: string, formulas: Map<string, Form
       const codeLines: string[] = [];
       index += 1;
       while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) codeLines.push(lines[index++]);
-      if (index < lines.length) index += 1;
+      const complete = index < lines.length;
+      if (complete) index += 1;
       const code = codeLines.join("\n");
+      if (complete && fence[1].toLowerCase() === 'mermaid' && code.length <= 32000
+        && /^(?:flowchart|graph|stateDiagram(?:-v2)?|sequenceDiagram|classDiagram|erDiagram|xychart(?:-beta)?)\b/i.test(code.replace(/^\s*%%.*$/gm, '').trimStart())) {
+        blocks.push(<MermaidDiagram key={`${prefix}-${blocks.length}-${code}`} code={code} />);
+        continue;
+      }
       const shell = /^(?:bash|sh|shell|zsh|fish|console|cmd|bat|powershell|pwsh|terminal)$/i.test(fence[1]);
       blocks.push(<div className="flex min-w-0 max-w-full items-start rounded-lg border border-[#e2e9f4] bg-[#f6f8fc]" key={`${prefix}-${blocks.length}`}>
         <div className="min-w-0 flex-1 overflow-x-auto overflow-y-hidden">

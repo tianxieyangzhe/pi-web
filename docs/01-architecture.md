@@ -219,6 +219,8 @@ PCFG-001 项目和工作区 Pi 会话创建或恢复时按本节选定的 settin
 | 会话树标题导航 | Tree / Conversation | 复核官方 File Tree 与 Conversation 的节点语义；<br>文件目录选择不能直接表达 Pi 分支及正文定位，采用会话树 Feature Wrapper。<br>实现前须重新检索官方目录并记录适配结果；官方支持 Pi 节点导航时复核 |
 | Project / Workspace 设置 | 通用表单布局 | 已检索官方sitemap（https://elements.ai-sdk.dev/sitemap.xml）的Panel/Confirmation/File Tree等目录，无业务设置页壳或宿主目录选择语义；<br>复用原生form/main/header/footer，以web/workspace/settings-page.tsx共享版式和操作，DirectoryPicker从工作区页面提取共享；<br>采用统一应用表单基础组件时复核。 |
 | Project 导航折叠 | 通用导航触发器 | 官方 AI Elements 无匹配通用 App Shell Sidebar Trigger；沿用原生按钮与现有图标，导航重做时复核 |
+| Markdown 图表 | [AI Elements Message](https://elements.ai-sdk.dev/components/message) | 官方组件基于 Streamdown。为保留现有 Markdown 和文件权限处理，在 `response.tsx` 的围栏分支按需加载 beautiful-mermaid，通过 img 展示静态 SVG。迁入 Streamdown 时复核。 |
+| 对话总览条 | [Conversation](https://elements.ai-sdk.dev/components/conversation) | 官方滚动按钮用于回到底部，缺少按视口位置显示用户输入的刻度。`web/workspace/conversation/conversation-overview.tsx` 复用对话流布局和用户消息投影，官方提供消息总览时复核。 |
 | 会话命令复制 | [Code Block / CodeBlockCopyButton](https://elements.ai-sdk.dev/components/code-block) | 官方按钮依赖代码块上下文，现有 Response 与 Bash 参数展示不使用 Shiki。由 `web/workspace/conversation/ai-elements/copy-code-button.tsx` 共用 Button，统一代码块渲染时复核。 |
 | 项目文件树与预览 | File Tree / Code Block | 只读且受 Project Path Guard 约束；Git 只是可选状态 |
 | 图片原图预览 | [AI Elements Image](https://elements.ai-sdk.dev/components/image) | 官方 Image 渲染生成图像。原图预览需要视口适配、模态关闭与文件操作，复用 `web/components/preview-dialog.tsx` 中的原生 dialog 和共享 Button。统一对话框组件接入时复核。 |
