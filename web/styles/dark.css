@@ -1,0 +1,147 @@
+/* Reveal the new snapshot through a soft edge, leaving the previous frame stationary. */
+@property --theme-wave {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+@keyframes theme-reveal {
+  from { --theme-wave: 0%; }
+  to { --theme-wave: 125%; }
+}
+@layer base {
+  /* Snapshot buttons in their final colors before the reveal starts. */
+  :root[data-theme-transition] .app-button { transition-duration: 0s !important; }
+}
+:root[data-theme-transition]::view-transition-group(root),
+:root[data-theme-transition]::view-transition-old(root),
+:root[data-theme-transition]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-theme-transition]::view-transition-new(root) {
+  animation: theme-reveal 480ms cubic-bezier(.3, .05, .25, 1) both;
+  mask-image: radial-gradient(circle farthest-corner at var(--theme-origin),
+    black calc(var(--theme-wave) - 25%), transparent var(--theme-wave));
+}
+
+/* Theme tokens also reach native dialogs and popovers outside the workspace shell. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #101620;
+  --paper: #171e29;
+  --raised: #202a38;
+  --line: #334054;
+  --ink: #e0e8f4;
+  --muted: #a4b3c7;
+  --accent: #8dbaff;
+  --accent-deep: #a6ccff;
+  --accent-soft: #223755;
+  --primary-fill: #087956;
+  --primary-hover: #096848;
+  --code-paper: #111822;
+  --overview-current: #f8fafc;
+  --overview-tick: #596779;
+  color: var(--ink);
+  background: var(--canvas);
+  accent-color: #43c99a;
+
+  /* Shared utility colors for controls, forms and status messages. */
+  --color-white: var(--paper);
+  --color-slate-50: var(--raised);
+  --color-slate-100: #273345;
+  --color-slate-200: var(--line);
+  --color-slate-300: #51617a;
+  --color-slate-400: #94a5bd;
+  --color-slate-500: var(--muted);
+  --color-slate-600: #bcc9dc;
+  --color-slate-700: #ced9e9;
+  --color-slate-800: var(--ink);
+  --color-zinc-200: var(--line);
+  --color-zinc-400: var(--color-slate-400);
+  --color-zinc-500: var(--muted);
+  --color-zinc-600: var(--color-slate-600);
+  --color-zinc-800: var(--ink);
+  --color-emerald-50: #15382f;
+  --color-emerald-100: #1a473b;
+  --color-emerald-200: #29624f;
+  --color-emerald-300: #40896f;
+  --color-emerald-600: #43c99a;
+  --color-emerald-700: #61dbaf;
+  --color-emerald-800: #8be8c6;
+  --color-emerald-900: #b0f3d9;
+  --color-amber-50: #352b1d;
+  --color-amber-100: #48371e;
+  --color-amber-200: #77592b;
+  --color-amber-700: #f8c66a;
+  --color-amber-800: #ffda92;
+  --color-red-50: #3b222b;
+  --color-red-200: #673340;
+  --color-red-300: #954558;
+  --color-red-700: #ff9eab;
+  --color-red-800: #ffb6be;
+  --color-sky-700: #7dd3fc;
+  --color-blue-700: var(--accent);
+}
+
+:root[data-theme="dark"] ::selection { color: #fff; background: #305a8d; }
+:root[data-theme="dark"] :is(input, textarea, select, summary):focus-visible { outline-color: #6698e380; }
+:root[data-theme="dark"] :is(.sidebar, .sidebar__actions, .sidebar__footer, .project-sessions,
+  .surface, .context-panel__header, .session-inspector__section, .file-preview-column__header,
+  .file-preview-column__path, .file-panel__toolbar, .changes, .content-panel article, .check-list,
+  .file-panel > header, .file-preview > header, .prompt-input__footer) { border-color: var(--line); }
+:root[data-theme="dark"] .sidebar { background: #131b27; color: var(--ink); }
+:root[data-theme="dark"] :is(.sidebar__label, .project-sessions__message, .main-toolbar,
+  .conversation-status, .conversation-metrics, .prompt-input__footer, .empty-state p, .surface__header p,
+  .session-inspector__row, .session-inspector__note, .session-inspector__empty, .session-inspector__hint,
+  .file-entry small, .file-empty, .file-panel__absolute-path, .file-panel__toolbar, .file-preview-column__path,
+  .changes, .changes div, .modal__description, .project-session-create__empty p,
+  .reference-picker__projects small, .role-list-dialog header small, .role-list-dialog__toolbar,
+  .role-list-dialog__identity p, .role-list-dialog__empty p, .role-list-dialog__notice) { color: var(--muted); }
+:root[data-theme="dark"] :is(.navigation-running-count, .text-action) { color: var(--accent); }
+:root[data-theme="dark"] :is(.project-session-link__dot--running, .project-session-link__dot--starting) {
+  background: var(--color-emerald-600); box-shadow: 0 0 0 3px #43c99a20;
+}
+
+:root[data-theme="dark"] .conversation-surface {
+  --conversation-paper: var(--paper);
+  --conversation-ink: var(--ink);
+  --conversation-rule: var(--line);
+  --conversation-tint: var(--raised);
+  --conversation-user-background: #21493c;
+}
+:root[data-theme="dark"] .conversation-dock { background: var(--paper); }
+:root[data-theme="dark"] .conversation-user-body { background: #194438; color: #dcf8ed; }
+:root[data-theme="dark"] .prompt-input { background: var(--raised); border-color: #40506a; }
+:root[data-theme="dark"] .prompt-input:focus-within { border-color: #709fe6; box-shadow: 0 0 0 4px #538aff22; }
+:root[data-theme="dark"] .markdown-response a { color: var(--accent); }
+:root[data-theme="dark"] .markdown-response :is(hr, th, td) { border-color: var(--line); }
+:root[data-theme="dark"] .markdown-response blockquote { color: var(--muted); border-left-color: #55759f; }
+:root[data-theme="dark"] .markdown-response th { background: var(--raised); color: var(--ink); }
+:root[data-theme="dark"] .markdown-response pre { color: var(--ink); }
+:root[data-theme="dark"] .markdown-response :is(.response-table, .response-code-block, :not(pre) > code) {
+  background: var(--code-paper); border-color: var(--line); color: var(--ink);
+}
+:root[data-theme="dark"] .conversation-image-placeholder { background-color: var(--raised); }
+:root[data-theme="dark"] .conversation-image-placeholder[data-waiting] {
+  background-image: linear-gradient(120deg, transparent 20%, #26374f 36%, #3f5470 49%, #26374f 63%, transparent 80%);
+}
+
+:root[data-theme="dark"] :is(.surface__header, .surface__body, .empty-state, .context-panel, .inspector,
+  .file-column, .file-panel, .file-preview, .file-preview-column, .modal, .role-list-dialog,
+  .reference-picker__dialog, .content-panel, .task-card, .role-list-dialog__empty) {
+  background: var(--paper); color: var(--ink); border-color: var(--line);
+}
+:root[data-theme="dark"] :is(.empty-state h1, .empty-state h2, .surface__header h1, .modal h2, .modal label,
+  .inspector__body label, .session-inspector__section h2, .session-inspector__section > p, .session-inspector__row b,
+  .resource-list__heading, .file-panel > header, .file-preview > header, .file-preview-column__header,
+  .role-list-dialog__identity-title b, .role-list-dialog__empty b, .content-panel > header, .prompt-input textarea) { color: var(--ink); }
+:root[data-theme="dark"] :is(.hover-hint, .modal input, .project-session-create select, .project-session-create input,
+  .inspector__body input, .inspector__body select, .inspector__body textarea, .reference-picker__path input,
+  .reference-picker__selected span, .session-inspector__tags span, .role-list-dialog__kind, .role-list-dialog__meta span) {
+  background: var(--raised); color: var(--ink); border-color: var(--line);
+}
+:root[data-theme="dark"] :is(.file-preview-column__content, .file-preview pre) { background: var(--code-paper); color: var(--ink); }
+:root[data-theme="dark"] :is(.empty-state svg, .role-list-dialog__icon, .role-list-dialog__empty-icon) { background: var(--accent-soft); color: var(--accent); }
+:root[data-theme="dark"] :is(.reference-picker__dialog p[role=alert], .role-list-dialog__error, .danger-text) { color: var(--color-red-700) !important; }
+:root[data-theme="dark"] .context-panel :is(.inspector__body, .file-panel__body) { scrollbar-color: #50617a var(--paper); }
+:root[data-theme="dark"] .modal-backdrop, :root[data-theme="dark"] dialog::backdrop { background: rgb(3 7 15 / 68%); }

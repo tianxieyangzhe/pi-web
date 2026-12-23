@@ -1,10 +1,54 @@
 import { useEffect, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { Button } from '../../../components/button';
+import { useDarkTheme } from '../../../components/theme';
 import { PreviewDialog } from '../../../components/preview-dialog';
 import { CopyCodeButton } from './copy-code-button';
 
+const darkForeground = '#e0e8f4';
+
+// Mermaid style/classDef can give a node a light fill while its label inherits the dark theme's pale text.
+function readableNodeLabels(svg: string) {
+  if (!svg.includes('class="node"')) return svg;
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return svg;
+  const cache = new Map<string, number>();
+  function luminance(color: string) {
+    if (!ctx || !color || color.includes('var(') || !CSS.supports('color', color)) return;
+    const cached = cache.get(color);
+    if (cached !== undefined) return cached;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = 'transparent';
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+    if (alpha !== 255) return;
+    const linear = (v: number) => v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+    const value = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    cache.set(color, value);
+    return value;
+  }
+  let changed = false;
+  for (const node of doc.querySelectorAll('g.node')) {
+    const shape = node.querySelector(':scope > [fill]:not(text):not([fill="none"])');
+    const bg = luminance(shape?.getAttribute('fill') ?? '');
+    if (bg === undefined) continue;
+    for (const label of node.querySelectorAll('text')) {
+      const fill = label.getAttribute('fill');
+      const fg = luminance(!fill || fill === 'var(--_text)' ? darkForeground : fill);
+      if (fg === undefined || (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05) >= 4.5) continue;
+      label.setAttribute('fill', bg > 0.179 ? '#000' : '#fff');
+      changed = true;
+    }
+  }
+  return changed ? new XMLSerializer().serializeToString(doc) : svg;
+}
+
 export function MermaidDiagram({ code }: { code: string }) {
+  const dark = useDarkTheme();
   const [source, setSource] = useState(false);
   const [preview, setPreview] = useState(false);
   const [url, setUrl] = useState<string | null>();
@@ -17,19 +61,22 @@ export function MermaidDiagram({ code }: { code: string }) {
       const diagram = /^\s*(?:flowchart|graph)\b/i.test(code)
         ? code.replace(/^(\s*[\w-]+\s+)-\.([^\n.]+?)\.->/gm, '$1-. $2 .->')
         : code;
-      const svg = renderMermaidSVG(diagram, {
+      const svg = renderMermaidSVG(diagram, dark ? {
+        bg: '#171e29', fg: darkForeground, accent: '#61dbaf', line: '#97acc6',
+        surface: '#232f42', border: '#516683', font: 'system-ui',
+      } : {
         bg: '#ffffff', fg: '#24354e', accent: '#047857', line: '#64748b',
         surface: '#f0f7ff', border: '#a9bfd9', font: 'system-ui',
       }).replace(/@import url\([^\n]*?\);/g, '');
       // Keep SVG in an image context, outside the page DOM.
-      objectUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+      objectUrl = URL.createObjectURL(new Blob([dark ? readableNodeLabels(svg) : svg], { type: 'image/svg+xml' }));
       setUrl(objectUrl);
     }).catch(() => { if (!disposed) setUrl(null); });
     return () => {
       disposed = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [code]);
+  }, [code, dark]);
 
   return <figure className="m-0 min-w-0 max-w-full overflow-hidden rounded-xl border border-slate-200 bg-white">
     <figcaption className="flex items-center gap-1 border-b border-slate-100 bg-slate-50 pl-4 text-xs text-slate-500">

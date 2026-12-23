@@ -12,7 +12,7 @@ const sizes:Record<ButtonSize,string>={
 };
 const variants:Record<ButtonVariant,string>={
  secondary:'border-slate-200! bg-white! text-slate-600! enabled:hover:border-slate-300! enabled:hover:bg-slate-50!',
- primary:'border-emerald-700! bg-emerald-700! text-white! enabled:hover:border-emerald-800! enabled:hover:bg-emerald-800!',
+ primary:'border-[var(--primary-fill,var(--color-emerald-700))]! bg-[var(--primary-fill,var(--color-emerald-700))]! text-[#fff]! enabled:hover:border-[var(--primary-hover,var(--color-emerald-800))]! enabled:hover:bg-[var(--primary-hover,var(--color-emerald-800))]!',
  primarySoft:'border-transparent! bg-[var(--conversation-user-background,var(--color-emerald-100))]! text-emerald-800! enabled:hover:border-emerald-300! disabled:text-slate-500!',
  danger:'border-red-200! bg-white! text-red-700! enabled:hover:border-red-300! enabled:hover:bg-red-50!',
  ghost:'border-transparent! bg-transparent! text-slate-600! enabled:hover:bg-slate-100!',

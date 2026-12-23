@@ -5,7 +5,8 @@ import { useAuthActions, useIdentity } from '../../auth/login-gate';
 import { ErrorToast } from '../conversation/error-toast';
 import {sessionLabel} from "./session-label";
 import {isSelected,type WorkspaceSelection} from "./workspace-selection";
-import { Plus, Settings2, LoaderCircle, Users, LogOut } from "lucide-react";
+import { Plus, Settings2, LoaderCircle, Users, LogOut, Moon, Sun } from "lucide-react";
+import { toggleTheme, useDarkTheme } from '../../components/theme';
 import type { Project } from "../../domain/models";
 import { useProjectSessionNavigation } from "./use-project-session-navigation";
 
@@ -37,6 +38,8 @@ export function ProjectNavigation({ activity, deletingSessionId, onDeleteSession
   const identity = useIdentity();
   const isAdmin = identity?.user?.name === 'admin';
   const authActions = useAuthActions();
+  const dark = useDarkTheme();
+  const themeLabel = dark ? '切换至浅色模式' : '切换至深色模式';
   const recent=projects.find(project=>project.isRecent);
   return (
       <aside className="sidebar" id="project-navigation">
@@ -75,7 +78,12 @@ export function ProjectNavigation({ activity, deletingSessionId, onDeleteSession
           {isAdmin && <Button variant="ghost" size="row" onClick={() => onOpenResource("agent")}><Settings2 size={14} />助手</Button>}
           {onUsers && <Button variant="ghost" size="row" selected={usersSelected} aria-current={usersSelected ? 'page' : undefined} onClick={onUsers}><Users size={14} />访客</Button>}
           {isAdmin && <Button variant="ghost" size="row" onClick={() => onOpenResource("mcp")}><Settings2 size={14} />MCP</Button>}
-          {isAdmin && onSettings && <Button variant="ghost" size="row" selected={settingsSelected} aria-current={settingsSelected ? 'page' : undefined} onClick={onSettings}><Settings2 size={14} />设置</Button>}
+          <div className="flex min-w-0 items-center justify-end gap-1">
+            {isAdmin && onSettings && <Button variant="ghost" size="row" selected={settingsSelected} aria-current={settingsSelected ? 'page' : undefined} onClick={onSettings}><Settings2 size={14} />设置</Button>}
+            <Button type="button" variant="ghost" size="icon" title={themeLabel} aria-label={themeLabel} onClick={toggleTheme}>
+              {dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+            </Button>
+          </div>
           {identity?.guestMode && identity.authenticated && authActions && <Button variant="ghost" size="row" type="button" disabled={authActions.loggingOut} aria-busy={authActions.loggingOut} onClick={() => void authActions.logout()}>{authActions.loggingOut ? <LoaderCircle size={14} className="motion-safe:animate-spin" /> : <LogOut size={14} />}<span className="shrink-0">{authActions.loggingOut ? '正在退出…' : '退出'}</span><span className="min-w-0 truncate font-normal text-slate-400" title={identity.user?.name}>{identity.user?.name}</span></Button>}
         </footer>
       </aside>

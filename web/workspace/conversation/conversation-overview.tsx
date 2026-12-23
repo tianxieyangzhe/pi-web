@@ -6,6 +6,7 @@ type Input = { row: HTMLElement; top: number; tick: number };
 type Layout = { inputs: Input[]; total: number; capacity: number; offset: number };
 const step = 10;
 const inputColor = '#00c853';
+const currentColor = 'var(--overview-current, #171717)';
 
 // Store only user positions. Even a very long reply needs no array of intermediate ticks.
 function measureLayout(node: HTMLElement, body: HTMLElement): Layout {
@@ -134,8 +135,8 @@ export const ConversationOverview = memo(function ConversationOverview({ viewpor
           {user && <span className="absolute -left-1 size-0.5 rounded-full" style={{ background: inputColor }} />}
           <span className="h-0.5 rounded-full transition-[width] duration-100 motion-reduce:transition-none" style={{
             width: distance === 0 ? 26 : distance === 1 ? 19 : distance === 2 ? 12 : 6,
-            background: active && user ? `linear-gradient(to right, ${inputColor} 6px, #171717 6px)`
-              : active ? '#171717' : user ? inputColor : '#d4d4d4',
+            background: active && user ? `linear-gradient(to right, ${inputColor} 6px, ${currentColor} 6px)`
+              : active ? currentColor : user ? inputColor : 'var(--overview-tick, #d4d4d4)',
           }} />
         </div>;
       })}

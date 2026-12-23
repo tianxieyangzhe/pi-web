@@ -157,7 +157,7 @@ function renderBlocks(source: string, prefix: string, formulas: Map<string, Form
         continue;
       }
       const shell = /^(?:bash|sh|shell|zsh|fish|console|cmd|bat|powershell|pwsh|terminal)$/i.test(fence[1]);
-      blocks.push(<div className="flex min-w-0 max-w-full items-start rounded-lg border border-[#e2e9f4] bg-[#f6f8fc]" key={`${prefix}-${blocks.length}`}>
+      blocks.push(<div className="response-code-block flex min-w-0 max-w-full items-start rounded-lg border border-[#e2e9f4] bg-[#f6f8fc]" key={`${prefix}-${blocks.length}`}>
         <div className="min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
           <pre className="m-0 min-w-max whitespace-pre p-3 font-mono text-xs leading-5 text-[#29364c] [overflow-wrap:normal]"><code className={`block [font:inherit]${fence[1] ? ` language-${fence[1]}` : ""}`}>{code}</code></pre>
         </div>

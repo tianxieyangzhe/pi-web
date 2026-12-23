@@ -31,7 +31,7 @@
 
 - [最近会话](16-project-navigation.md#最近会话)　`RECENT-001`
 - [分区和条目独立展开](16-project-navigation.md#分区和条目独立展开)　`UI-060`
-- [新建与选择](16-project-navigation.md#新建与选择)　`UI-001、UI-043、OPT-001、OPT-005`
+- [新建与选择](16-project-navigation.md#新建与选择)　`UI-001、UI-043、THEME-001、OPT-001、OPT-005`
 - [项目资料](16-project-navigation.md#项目资料)　`CAT-001、项目 SETTINGS-001/002`
 - [列表摘要和运行标识](16-project-navigation.md#列表摘要和运行标识)　`SLIST-001/002、UI-054`
 - [排序和归档](16-project-navigation.md#排序和归档)　`OPT-009/010`

@@ -9,7 +9,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="zh-CN">
+    <html lang="zh-CN" suppressHydrationWarning>
+      <head>
+        {/* Restore the browser preference before the first paint. */}
+        <script dangerouslySetInnerHTML={{ __html: `try { if (localStorage.getItem('workspace.theme') === 'dark') document.documentElement.dataset.theme = 'dark' } catch {}` }} />
+      </head>
       <body>{children}</body>
     </html>
   );
