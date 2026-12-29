@@ -143,5 +143,10 @@
 :root[data-theme="dark"] :is(.file-preview-column__content, .file-preview pre) { background: var(--code-paper); color: var(--ink); }
 :root[data-theme="dark"] :is(.empty-state svg, .role-list-dialog__icon, .role-list-dialog__empty-icon) { background: var(--accent-soft); color: var(--accent); }
 :root[data-theme="dark"] :is(.reference-picker__dialog p[role=alert], .role-list-dialog__error, .danger-text) { color: var(--color-red-700) !important; }
-:root[data-theme="dark"] .context-panel :is(.inspector__body, .file-panel__body) { scrollbar-color: #50617a var(--paper); }
+:root[data-theme="dark"] {
+  --scroll-track: rgb(159 185 219 / 16%);
+  --scroll-thumb: #77b5ff;
+  --scroll-hover: #a0ceff;
+  --scroll-active: #c2e1ff;
+}
 :root[data-theme="dark"] .modal-backdrop, :root[data-theme="dark"] dialog::backdrop { background: rgb(3 7 15 / 68%); }

@@ -210,6 +210,7 @@ PCFG-001 项目和工作区 Pi 会话创建或恢复时按本节选定的 settin
 
 | 场景 | 组件语义 | 现有例外或替代 |
 | --- | --- | --- |
+| 全局滚动条 | Conversation / ScrollArea | 复核 [Conversation](https://elements.ai-sdk.dev/components/conversation)，其滚动容器不覆盖现有嵌套列表、表单和弹窗。由 web/components/scrollbars.tsx 在原滚动元素上绘制光带，不替换原生视口。原生滚动条能跨浏览器统一绘制渐变时复核。 |
 | 断链后全页刷新门禁 | Confirmation / 通用模态 | 已重新检索官方Confirmation（https://elements.ai-sdk.dev/components/confirmation），组件表达工具审批而非连接失效。<br>采用web/components/connection-gate.tsx、原生dialog与共用Button，状态来自现有SSE错误，网页仅整页刷新可解锁；<br>统一Dialog基础组件具备不可取消门禁时复核。 |
 | 全应用按钮 | 原生Button / Prompt Input / Confirmation | 已重新检索官方组件目录（https://elements.ai-sdk.dev/components），其Prompt Input与Confirmation内含按钮但不提供独立应用级按钮入口；<br>未引入shadcn依赖。<br>由web/components/button.tsx集中包装原生button，上传触发器复用buttonStyles；<br>以21 BUTTON-001为唯一外观规范。引入统一基础组件库时复核。 |
 | Session 消息与 Markdown 回复 | Conversation / Message / Response | 已复核官方Message（https://elements.ai-sdk.dev/components/message），其MessageResponse使用Streamdown并支持KaTeX数学公式；<br>现有 `web/workspace/conversation/ai-elements/response.tsx` 保留安全Markdown子集与本地文件链接行为，MATH-001在此接入KaTeX及公式保护。UI-007 复用此渲染器和图片加载器，由 `parse5` 解析 HTML 片段，`response-html.tsx` 按展示语义生成 React 节点，沿用现有路径权限。<br>整体迁入Streamdown时复核替换 |

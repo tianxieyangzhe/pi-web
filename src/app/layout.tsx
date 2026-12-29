@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Scrollbars } from '../../web/components/scrollbars';
 import "katex/dist/katex.min.css";
 import "../../web/styles/app.css";
 
@@ -14,7 +15,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         {/* Restore the browser preference before the first paint. */}
         <script dangerouslySetInnerHTML={{ __html: `try { if (localStorage.getItem('workspace.theme') === 'dark') document.documentElement.dataset.theme = 'dark' } catch {}` }} />
       </head>
-      <body>{children}</body>
+      <body>{children}<Scrollbars/></body>
     </html>
   );
 }
