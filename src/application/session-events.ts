@@ -56,7 +56,19 @@ export class SessionEvents {
     } catch (error) { close(); throw error; }
     return close;
   }
-  closeSession(sessionId:string,forgetMetrics=false){this.entryLinks.delete(sessionId);if(forgetMetrics)this.metrics.delete(sessionId);this.runs.delete(sessionId);for(const c of [...this.connections.values()])if(c.sessionId===sessionId){try{c.send({event:"message",data:{sessionId,runId:null,sequence:null,type:"session_closed",entryId:null,temporaryId:null,payload:{status:"closed"}}});}catch{/* A broken transport still releases its lease. */}finally{c.close();}}}
+  closeSession(sessionId:string, reason?:'deleted') {
+    this.entryLinks.delete(sessionId);
+    if (reason === 'deleted') this.metrics.delete(sessionId);
+    this.runs.delete(sessionId);
+    for (const c of [...this.connections.values()]) {
+      if (c.sessionId !== sessionId) continue;
+      try {
+        c.send({event:'message',data:{sessionId,runId:null,sequence:null,type:'session_closed',entryId:null,temporaryId:null,
+          payload:reason ? {status:'closed',reason} : {status:'closed'}}});
+      } catch { /* A broken transport still releases its lease. */ }
+      finally { c.close(); }
+    }
+  }
   // Public for controlled-clock lifecycle tests; only the server invokes this.
   ping(connectionId: string) {
     const c = this.connections.get(connectionId); if (!c) return;

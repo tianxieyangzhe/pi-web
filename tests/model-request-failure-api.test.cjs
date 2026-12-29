@@ -18,7 +18,7 @@ async function fixture(imageBase){
  const sessions={get(id){const row=db.prepare('SELECT value FROM sessions WHERE id=?').get(id);return row?JSON.parse(row.value):null;},create(input){const value={...input,id:input.stableId,state:'idle'};db.prepare('INSERT INTO sessions VALUES (?,?)').run(value.id,JSON.stringify(value));return value;},updateRuntime(id,patch){const value={...this.get(id),...patch};db.prepare('UPDATE sessions SET value=? WHERE id=?').run(JSON.stringify(value),id);return value;}};
  const modelRuntime=await pi.ModelRuntime.create({credentials:{async read(){},async list(){return [];},async modify(){},async delete(){}},modelsPath:null,allowModelNetwork:false,refreshOnCreate:false});
  modelRuntime.registerProvider('controlled',{baseUrl:'http://localhost',apiKey:'fake',api:'openai-completions',models:['bad','good'].map(id=>({id,name:id,reasoning:false,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:128000,maxTokens:1000}))});
- if(imageBase)modelRuntime.registerProvider('pictures',{baseUrl:imageBase,apiKey:'fake-image',api:'openai-images-v1',models:['picture','picture-default'].map(id=>({id,name:id,reasoning:false,input:['text','image'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:1000,maxTokens:100,...(id==='picture'?{samplingParams:{imageCapabilities:{generate:{n:{maximum:2},size:{values:['1536x1024']},output_format:true,output_compression:true},edit:{maskRef:true}}}}:{})}))});
+ if(imageBase)modelRuntime.registerProvider('pictures',{baseUrl:imageBase,apiKey:'fake-image',api:'openai-images-v1',models:['picture','picture-default'].map(id=>({id,name:id,reasoning:false,input:['text','image'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:1000,maxTokens:100,...(id==='picture'?{samplingParams:{imageCapabilities:{generate:{n:{maximum:2},size:{values:['1536x1024']},output_format:true,output_compression:true},edit:{maskRef:true,output_format:true,output_compression:true,quality:true}}}}:{})}))});
  let imageModelId='picture';
  let available=true,blockedModel=null,streamCalls=0,errorText='API error (404): no route available for the requested model';
  const runtime=new PiSessionRuntime(async()=>({runtime:modelRuntime,defaults:{provider:'controlled',modelId:'bad'},models:available?modelRuntime.getModels().filter(model=>model.provider==='controlled'&&model.id!==blockedModel):[], imageDefault:imageBase?{provider:'pictures',modelId:imageModelId}:null, imageModels:imageBase?[modelRuntime.getModel('pictures',imageModelId)]:[], configuration:{models:'native',settings:'native'}}),undefined,undefined,path.join(root,'attachments'));
@@ -224,12 +224,15 @@ test('project and workspace message APIs preserve image references and results a
     const scope = createHash('sha256').update(f.ref.sessionId).digest('hex');
     assert.deepEqual(fs.readFileSync(path.join(f.root, 'attachments', scope, first.images[0].ref)), png);
     assert.equal(f.runtime.imageActivity(handle), null);
-    call = { type: 'toolCall', id: 'edit-1', name: 'edit_image', arguments: { prompt: 'Edit the first', imageRefs: [first.images[0].ref], maskRef: first.images[0].ref } };
+    call = { type: 'toolCall', id: 'edit-1', name: 'edit_image', arguments: { prompt: 'Edit the first', output_format: 'png', output_compression: 100, quality: 'high', imageRefs: [first.images[0].ref], maskRef: first.images[0].ref } };
     const edited = await f.tools.accept('p', 's', { content: 'Edit the first image', references: [{ imageRef: first.images[0].ref }] }, 'edit', f.lease);
     await f.settled(edited.operationId);
     assert.equal(received[1].url, '/v1/images/edits');
     assert.match(received[1].body, /name="image\[\]"/);
-    assert.doesNotMatch(received[1].body, /name="mask"/);
+    assert.doesNotMatch(received[1].body, /name="(?:mask|output_compression)"/);
+    assert.match(received[1].body, /name="output_format"\r\n\r\npng/);
+    assert.match(received[1].body, /name="quality"\r\n\r\nhigh/);
+    assert.equal(results()[1].stage, 'done');
     assert.ok(handle.manager.getEntries().some(entry => entry.type === 'custom_message' && entry.content.some(block => block.type === 'text' && block.text.startsWith('会话原图 ') && block.text.includes(first.images[0].ref))));
     assert.notEqual(results()[1].images[0].ref, first.images[0].ref);
     assert.match(fs.readFileSync(f.ref.sessionFile, 'utf8'), new RegExp(first.images[0].ref));
@@ -261,19 +264,18 @@ test('project and workspace message APIs preserve image references and results a
     await f.settled(invalid.operationId);
     assert.equal(received.length, 3);
     assert.equal(handle.manager.getEntries().findLast(entry => entry.type === 'message' && entry.message.role === 'toolResult').message.isError, true);
-    call = { type: 'toolCall', id: 'compression-invalid', name: 'generate_image', arguments: { prompt: 'Invalid compression', size: '1536x1024', output_compression: 98 } };
-    followup = { type: 'toolCall', id: 'compression-fixed', name: 'generate_image', arguments: { prompt: 'JPEG compression', size: '1536x1024', output_format: 'jpeg', output_compression: 98 } };
-    const corrected = await f.tools.accept('p', 's', { content: 'Generate with compression' }, 'compression', f.lease);
-    await f.settled(corrected.operationId);
-    const [compressionFailure, compressionSuccess] = results().slice(-2);
-    assert.equal(compressionFailure.stage, 'failed');
-    const compressionToolResult = handle.manager.getEntries().find(entry => entry.type === 'message' && entry.message.toolCallId === 'compression-invalid');
-    assert.match(compressionToolResult.message.content[0].text, /请求尚未发出.*本轮修正/);
-    assert.equal(compressionFailure.size, '1536x1024');
-    assert.match(compressionFailure.error, /JPEG 或 WebP/);
-    assert.equal(compressionSuccess.stage, 'done');
-    assert.equal(received.some(item => item.body.includes('Invalid compression')), false);
-    assert.equal(received.filter(item => item.body.includes('JPEG compression')).length, 1);
+    for (const format of [undefined, 'png', 'jpeg', 'webp']) {
+      const id = `compression-${format ?? 'default'}`;
+      const args = { prompt: id, size: '1536x1024', ...(format && { output_format: format }) };
+      const before = received.length;
+      call = { type: 'toolCall', id, name: 'generate_image', arguments: { ...args, output_compression: 98 } };
+      const operation = await f.tools.accept('p', 's', { content: id }, id, f.lease);
+      await f.settled(operation.operationId);
+      assert.equal(received.length, before + 1);
+      assert.deepEqual(JSON.parse(received.at(-1).body), { model: 'picture', ...args,
+        ...(['jpeg', 'webp'].includes(format) && { output_compression: 98 }) });
+      assert.equal(results().at(-1).stage, 'done');
+    }
 
     const original = first.images[0].ref;
     call = { type: 'toolCall', id: 'save-image-1', name: 'bash', arguments: { command: `cp -n "$PI_SESSION_IMAGE_DIR/${original}" saved.png` } };

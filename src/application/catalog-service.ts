@@ -1,6 +1,7 @@
 import { DomainError, enumValue, optionalText, requiredText, uniqueStrings } from "@/domain/errors";
 import type { Agent, Mcp, McpConfig, Project } from "@/domain/models";
 import { currentETag, contentNodes, DEFAULT_ASSISTANT_ID } from "@/domain/assistant";
+import { applicationChanges } from './application-changes';
 import { assertAdminActor, assertVisibleProject, assertVisibleWorkspace, currentIdentity } from "./user-actor";
 import {exactFields} from "./project-session-service";
 import type { CatalogDependencies } from "@/application/ports/catalog";
@@ -59,7 +60,7 @@ export function createCatalogService({
   projects: projectRepository,
   mcps: mcpRepository,
   agents: agentRepository,
-  normalizeProjectRoot, assertProjectMutable
+  normalizeProjectRoot, assertProjectMutable, deletion
 }: CatalogDependencies) {
   return {
     listProjects: () => {
@@ -105,11 +106,16 @@ export function createCatalogService({
       if(!updated)throw new DomainError("NOT_FOUND","项目不存在",404,true);return updated;
     },
     deleteProject(id: string, expected?:string): void {
-      assertAdminActor();if(id===RECENT_PROJECT_ID)throw new DomainError('PRESET_READ_ONLY','预置项目不能删除',403,true);const current=projectRepository.get(id);if(!current)throw new DomainError("NOT_FOUND","项目不存在",404,true);match(current,expected);assertProjectMutable?.(id);
-      if (projectRepository.isInUse(id)) {
-        throw new DomainError("PROJECT_REFERENCED", "项目仍被会话或历史记录引用", 409, true);
-      }
-      if (!projectRepository.delete(id,expected)) throw new DomainError("NOT_FOUND", "项目不存在", 404, true);
+      assertAdminActor();if(id===RECENT_PROJECT_ID)throw new DomainError('PRESET_READ_ONLY','预置项目不能删除',403,true);const current=projectRepository.get(id);if(!current)throw new DomainError("NOT_FOUND","项目不存在",404,true);match(current,expected);
+      let sessions:string[]=[];
+      const removed=projectRepository.delete(id,expected!,ids=>{
+        sessions=ids;
+        if(deletion)ids.forEach(sessionId=>deletion.assertIdle(sessionId));
+        else assertProjectMutable?.(id);
+      });
+      if(!removed)throw new DomainError('NOT_FOUND','项目不存在',404,true);
+      applicationChanges.removed('projects',id);
+      for(const sessionId of sessions)deletion?.forgetDeleted(sessionId);
     },
     listMcps: () => { const identity = currentIdentity(); return identity && identity.user.name !== 'admin' ? [] : mcpRepository.list(); },
     getMcp: (id: string) => { assertAdminActor(); return mcpRepository.get(id); },

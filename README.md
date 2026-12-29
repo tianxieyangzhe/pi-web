@@ -44,8 +44,9 @@ test -e settings.json || cp examples/pi/settings.json settings.json
 
 | 用途 | 命令 |
 | --- | --- |
+| 日常使用，首次启动或更新代码后 | `npm run serve`（先构建，再启动，切换会话无需现场编译） |
+| 直接重启已有构建，源码和依赖未变 | `npm start` |
 | 开发与热更新 | `npm run dev` |
-| 本地生产运行 | `npm run build && npm start` |
 | 查看开发服务内存 | 另开终端执行 `npm run memory` |
 
 打开 <http://localhost:3000>，选择项目并新建会话。若默认模型不可用，先检查服务进程读取的配置目录、模型 ID 和认证。

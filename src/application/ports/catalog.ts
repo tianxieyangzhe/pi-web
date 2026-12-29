@@ -4,7 +4,7 @@ export interface ProjectRepositoryPort {
  list():Project[];get(id:string):Project|null;
  create(input:Omit<Project,'id'|'createdAt'|'updatedAt'>):Project;
  update(id:string,patch:Partial<Omit<Project,'id'|'createdAt'|'updatedAt'>>,expected?:string):Project|null;
- delete(id:string,expected?:string):boolean;isInUse(id:string):boolean;
+ delete(id:string,expected:string,check:(ids:string[])=>void):boolean;isInUse(id:string):boolean;
 }
 export interface McpRepositoryPort {
  list():Mcp[];get(id:string):Mcp|null;
@@ -23,4 +23,4 @@ export interface AgentRepositoryPort {
  isInUse(id:string):boolean;
  atomic<T>(work:()=>T):T;
 }
-export type CatalogDependencies={projects:ProjectRepositoryPort;mcps:McpRepositoryPort;agents:AgentRepositoryPort;normalizeProjectRoot(value:unknown):string;assertProjectMutable?:(id:string)=>void};
+export type CatalogDependencies={projects:ProjectRepositoryPort;mcps:McpRepositoryPort;agents:AgentRepositoryPort;normalizeProjectRoot(value:unknown):string;assertProjectMutable?:(id:string)=>void; deletion?:{assertIdle(id:string):void;forgetDeleted(id:string):void}};

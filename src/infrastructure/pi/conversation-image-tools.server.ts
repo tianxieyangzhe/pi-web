@@ -189,7 +189,7 @@ export function registerConversationImageTools(pi: ExtensionAPI, getConfiguratio
           };
           details = { ...details, size: params.size ?? aspectRatio, count: params.n ?? 1 };
           if (params.background === 'transparent' && params.output_format === 'jpeg') throw new CorrectableImageArguments('透明背景需要 PNG 或 WebP');
-          if (params.output_compression !== undefined && !['jpeg', 'webp'].includes(params.output_format ?? '')) throw new CorrectableImageArguments('设置压缩质量时请选择 JPEG 或 WebP 输出，或省略压缩质量');
+          if (params.output_format !== 'jpeg' && params.output_format !== 'webp') delete params.output_compression;
           publishing = true;
           progress(callId, { toolCallId: callId, toolName: name, details });
           onUpdate?.(result({ ...details }));

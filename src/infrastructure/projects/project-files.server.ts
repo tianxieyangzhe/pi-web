@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DomainError } from '@/domain/errors';
-import { MAX_DOWNLOAD_BYTES, type FileDownload, type FilePreview } from '@/domain/file-preview';
+import { MAX_DOWNLOAD_BYTES, type FileDownload, type FileLinkTarget, type FilePreview } from '@/domain/file-preview';
 import { revealFile } from '@/infrastructure/projects/reveal-file.server';
 import { previewFile } from '@/infrastructure/references/file-preview.server';
 import { projectRepository } from '@/infrastructure/database/project-repository.server';
@@ -82,6 +82,13 @@ export function readProjectChangesAt(root:string):ProjectChanges {
     const [status,workingPatch,stagedPatch]=results.map(result=>{if(Buffer.byteLength(result.bytes.toString('utf8'))>remaining)truncated=true;const text=utf8Prefix(result.bytes,remaining);remaining-=Buffer.byteLength(text);return text;});
     return {isGitRepository:true,status,workingPatch,stagedPatch,truncated};
 }
+export function projectLinkTargetAt(root:string,relative:string):FileLinkTarget {
+  const target=resolveProjectFile(root,relative,true);
+  const stat=fs.statSync(target);
+  if(stat.isDirectory())return {type:'directory',path:relative};
+  if(!stat.isFile())throw new DomainError('INVALID_FILE','只能打开普通文件或目录',400,true);
+  return {type:'file',preview:previewProjectFileAt(root,relative)};
+}
 export function previewProjectFileAt(root:string,relative:string):FilePreview {
   const target=resolveProjectReferenceAt(root,relative).absolutePath,stat=fs.statSync(target);
   if(/\.(?:dmg|pkg|msi|exe|deb|rpm|appimage)$/i.test(relative))return {path:relative,content:'',size:stat.size,format:'binary',notice:'此文件不提供内容预览，可在所在目录下载原件或打开文件位置。'};
@@ -108,6 +115,7 @@ export function downloadProjectFileAt(root:string,relative:string):FileDownload 
 export const projectFiles={
   list(projectId:string,relative=''){return listProjectFilesAt(projectRoot(projectId),relative);},
   read(projectId:string,relative:string){return previewProjectFileAt(projectRoot(projectId),relative);},
+  link(projectId:string,relative:string){return projectLinkTargetAt(projectRoot(projectId),relative);},
   download(projectId:string,relative:string){return downloadProjectFileAt(projectRoot(projectId),relative);},
   open(projectId:string,relative:string){return revealFile(resolveProjectReferenceAt(projectRoot(projectId),relative).absolutePath);},
   changes(projectId:string):ProjectChanges{return readProjectChangesAt(projectRoot(projectId));},

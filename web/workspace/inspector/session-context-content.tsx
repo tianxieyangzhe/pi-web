@@ -12,7 +12,7 @@ function ContextBody({value,onCopy}:{value:unknown;onCopy:(text:string)=>void}){
   const text=typeof value==='string'?value:JSON.stringify(value,null,2);
   return <div><Button type="button" variant="ghost" onClick={()=>onCopy(text)}>复制原文</Button><pre className="m-0 max-w-full overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5 text-slate-600">{text}</pre></div>;
 }
-export function SessionContextContent({base}:{base:string}){
+export function SessionContextContent({base,assistantRevision}:{base:string;assistantRevision:number}){
   const [value,setValue]=useState<NativeContextContent|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [page,setPage]=useState(0),[selected,setSelected]=useState<number|null>(null);
   const pageSize=10;
@@ -25,7 +25,7 @@ export function SessionContextContent({base}:{base:string}){
     catch(cause){if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:'无法读取当前上下文');}
     finally{if(!controller.signal.aborted)setLoading(false);}
   }
-  useEffect(()=>{mounted.current=true;void refresh();return()=>{mounted.current=false;request.current?.abort();};},[base]);
+  useEffect(()=>{mounted.current=true;setValue(null);void refresh();return()=>{mounted.current=false;request.current?.abort();};},[base,assistantRevision]);
   async function copy(text:string){
     try{
       if(!navigator.clipboard?.writeText)throw new Error('当前浏览器不支持复制，请展开正文后手动选择复制');

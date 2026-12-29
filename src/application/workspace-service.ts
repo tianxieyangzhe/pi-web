@@ -1,5 +1,6 @@
 import { createSessionOrganization } from './session-organization-service';
 import {applicationChanges} from './application-changes';
+import {switchSessionAssistant} from './session-assistant-service';
 import {workspaceAssistantContext} from './assistant-context';
 import {sessionFileChanges} from './session-file-changes';
 import { createSessionRunMetrics, sessionTokenUsage, latestRunTokenUsage } from './session-run-metrics';
@@ -26,7 +27,7 @@ type Runtime = PiRuntimePort & PiContextPort & Partial<Pick<SessionToolsRuntimeP
 type RequestIdentity={key:string;hash:string};
 import { parseToolOptions, toolOptionsForDigest, type PrepareToolRun } from './tool-catalog-service';
 
-export function createWorkspaceService(d: { archives?:import('./ports/session-archive').SessionArchiveStore; prepareTools?: PrepareToolRun; findProject?:(id:string)=>import('@/domain/models').Project|null; assistants?:import("./ports/session-assistant").SessionAssistantAccess; contextFiles?:SessionContextFilesStore; readContextFile?:(workspaceId:string,reference:{projectId:string;path:string})=>{name:string;bytes:Buffer}; assertWritable?:()=>void; repository: WorkspaceRepository; directories: WorkspaceDirectories; runtime: Runtime; sessionFiles?:ReturnType<typeof import('./session-file-service').createSessionFileService>; openHistory?:import('./ports/session-open-history').SessionOpenHistory; preview?:(value:WorkspaceSession)=>import('@/domain/session-preview').SessionPreview; projectChanges?: (workspaceId:string,projectId:string)=>Promise<{isGitRepository:boolean;status:string;workingPatch:string;stagedPatch:string;truncated:boolean}>; listFiles?: (workspaceId:string,projectId:string,path:string)=>Promise<unknown>; readFile?: (workspaceId:string,projectId:string,path:string)=>Promise<import('@/domain/file-preview').FilePreview>; openFile?: (workspaceId:string,projectId:string,path:string)=>Promise<{opened:true}>; downloadFile?: (workspaceId:string,projectId:string,path:string)=>Promise<import('@/domain/file-preview').FileDownload>; resolveReference?: (workspaceId:string,reference:{projectId:string;path:string})=>ProjectReferenceTarget }) {
+export function createWorkspaceService(d: { archives?:import('./ports/session-archive').SessionArchiveStore; prepareTools?: PrepareToolRun; findProject?:(id:string)=>import('@/domain/models').Project|null; assistants?:import("./ports/session-assistant").SessionAssistantAccess; contextFiles?:SessionContextFilesStore; readContextFile?:(workspaceId:string,reference:{projectId:string;path:string})=>{name:string;bytes:Buffer}; assertWritable?:()=>void; repository: WorkspaceRepository; directories: WorkspaceDirectories; runtime: Runtime; sessionFiles?:ReturnType<typeof import('./session-file-service').createSessionFileService>; openHistory?:import('./ports/session-open-history').SessionOpenHistory; preview?:(value:WorkspaceSession)=>import('@/domain/session-preview').SessionPreview; projectChanges?: (workspaceId:string,projectId:string)=>Promise<{isGitRepository:boolean;status:string;workingPatch:string;stagedPatch:string;truncated:boolean}>; listFiles?: (workspaceId:string,projectId:string,path:string)=>Promise<unknown>; readFile?: (workspaceId:string,projectId:string,path:string,link:boolean)=>Promise<import('@/domain/file-preview').FilePreview | import('@/domain/file-preview').FileLinkTarget>; openFile?: (workspaceId:string,projectId:string,path:string)=>Promise<{opened:true}>; downloadFile?: (workspaceId:string,projectId:string,path:string)=>Promise<import('@/domain/file-preview').FileDownload>; resolveReference?: (workspaceId:string,reference:{projectId:string;path:string})=>ProjectReferenceTarget }) {
   const r=d.repository, rt=d.runtime;
   const organization=createSessionOrganization('workspace',d.archives,{assertWritable:assertImageUnlocked,list:ownerId=>{assertVisibleWorkspace(ownerId);return r.sessions(ownerId);},reorder:r.reorderCreatedAt?(...args)=>r.reorderCreatedAt!(...args):undefined});
   const running = new Map<string,{kind:'message'|'compact'|'model'|'context';done:Promise<void>;request?:RequestIdentity}>();
@@ -65,6 +66,11 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
     return prior.promise as Promise<T>;
   }
   function dto(value:WorkspaceSession):WorkspaceSessionDTO { const {nativeRef:_,endedAt:__,...base}=value;const status=presence.has(value.id)?'open' as const:'closed' as const;return {...base,...organization.view(value.workspaceId,value),lastOpenedAt:d.openHistory?.get({scope:'workspace',ownerId:value.workspaceId,sessionId:value.id})??null,...(d.preview?.(value)??{lastUserInput:null,lastActivityAt:value.createdAt,previewUnavailable:false}),status,allowedActions:isSessionDeleting(value.id)?[]:imageLocked(value.id)?['read','inspect']:running.has(value.id)?running.get(value.id)?.kind==='message'?['read','steer','interrupt']:['read','inspect']:states.get(value.id)==='unavailable'?['read','inspect']:['read','send','end','inspect']}; }
+  function forgetDeleted(id:string) {
+    presence.forget(id);events.closeSession(id,'deleted');
+    states.delete(id);compactState.delete(id);runBoundaries.delete(id);
+    for(const key of requests.keys())if(JSON.parse(key)[0]===id)requests.delete(key);
+  }
   async function release(id:string) { const observer=observed.get(id);observer?.unsubscribe();observed.delete(id);const handle=rt.getHandle(id);if(handle)await rt.close(handle); }
   const presence=new SessionPresence({busy:id=>isSessionDeleting(id)||running.has(id)||opened.has(id),release});
   function imageLocked(id: string) {
@@ -113,7 +119,12 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
       if(running.has(id)||opened.has(id)||ending.has(id)||closing.has(id)||configuring.has(workspaceId))throw new DomainError('SESSION_BUSY','会话正在运行或切换',409,true);
       if(!d.assistants)throw new DomainError('SERVICE_RESTART_REQUIRED','助手服务需要重新加载',503,true);
       let finish!:()=>void;const done=new Promise<void>(resolve=>{finish=resolve;});running.set(id,{kind:'context',done});
-      try{scope(workspaceId,id);presence.assertLease(id,lease);const result=d.assistants.write({scope:'workspace',ownerId:workspaceId,sessionId:id},body,etag);events.agent(id,{type:'context_changed'});return result;}finally{running.delete(id);finish();}
+      try {
+        scope(workspaceId,id);presence.assertLease(id,lease);
+        const result=switchSessionAssistant(d.assistants,rt,{scope:'workspace',ownerId:workspaceId,sessionId:id},body,etag,()=>input(value,true));
+        events.agent(id,{type:'context_changed'});
+        return result;
+      } finally { running.delete(id);finish(); }
     },
     contextFiles(workspaceId:string,id:string) {
       scope(workspaceId,id);
@@ -149,6 +160,15 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
     list:()=>{const identity=currentIdentity();return r.list().filter(value=>!identity||identity.user.name==='admin'||identity.user.workspaceIds.includes(value.id));},
     get:(id:string)=>{assertVisibleWorkspace(id);const value=r.get(id);if(!value)throw new DomainError('NOT_FOUND','工作区不存在',404,true);return value;},
     directories:(path?:string)=>d.directories.list(path),
+    async createDirectory(body:Record<string,unknown>){
+      assertAdminActor();
+      exactKeys(body,['parent','name']);
+      const {parent,name}=body;
+      if(typeof parent!=='string'||!parent)throw new DomainError('INVALID_INPUT','请选择父目录',400,true);
+      if(typeof name!=='string'||!name.trim()||['.','..'].includes(name.trim())||/[\\/\x00-\x1f\x7f]/.test(name))
+        throw new DomainError('INVALID_INPUT','请输入单个有效目录名，不能包含路径分隔符',400,true);
+      return d.directories.create(parent,name.trim());
+    },
     async projectChanges(workspaceId:string,projectId:string) {
       const workspace=r.get(workspaceId);
       if(!workspace?.projects.some(p=>p.id===projectId))throw new DomainError('NOT_FOUND','工作区项目不存在',404,true);
@@ -156,7 +176,7 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
       return d.projectChanges(workspaceId,projectId);
     },
     async files(workspaceId:string,projectId:string,path:string) { const workspace=r.get(workspaceId);if(!workspace?.projects.some(p=>p.id===projectId))throw new DomainError('NOT_FOUND','工作区项目不存在',404,true);return d.listFiles?.(workspaceId,projectId,path); },
-    async readFile(workspaceId:string,projectId:string,path:string) { const workspace=r.get(workspaceId);if(!workspace?.projects.some(p=>p.id===projectId))throw new DomainError('NOT_FOUND','工作区项目不存在',404,true);if(!d.readFile)throw new DomainError('FILE_PREVIEW_UNAVAILABLE','文件预览尚未加载，请重启服务',503,true);return d.readFile(workspaceId,projectId,path); },
+    async readFile(workspaceId:string,projectId:string,path:string|null,link=false) { const workspace=r.get(workspaceId);if(!workspace?.projects.some(p=>p.id===projectId))throw new DomainError('NOT_FOUND','工作区项目不存在',404,true);if(!d.readFile)throw new DomainError('FILE_PREVIEW_UNAVAILABLE','文件预览尚未加载，请重启服务',503,true);if(link&&path===null)throw new DomainError('INVALID_PATH','缺少目标相对路径',400,true);return d.readFile(workspaceId,projectId,path??'',link); },
     async openFile(workspaceId:string,projectId:string,path:string){
       if(!r.get(workspaceId)?.projects.some(p=>p.id===projectId))throw new DomainError('NOT_FOUND','工作区项目不存在',404,true);
       if(!path)throw new DomainError('INVALID_PATH','缺少文件相对路径',400,true);
@@ -164,6 +184,28 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
       return d.openFile(workspaceId,projectId,path);
     },
     async downloadFile(workspaceId:string,projectId:string,path:string) { const workspace=r.get(workspaceId);if(!workspace?.projects.some(p=>p.id===projectId))throw new DomainError('NOT_FOUND','工作区项目不存在',404,true);if(!path)throw new DomainError('INVALID_PATH','缺少文件相对路径',400,true);if(!d.downloadFile)throw new DomainError('FILE_DOWNLOAD_UNAVAILABLE','文件下载尚未加载，请重启服务',503,true);return d.downloadFile(workspaceId,projectId,path); },
+    deleteWorkspace(id:string,expected:string) {
+      assertAdminActor();
+      if(!expected)throw new DomainError('PRECONDITION_REQUIRED','缺少 If-Match',428,true);
+      if(configuring.has(id))throw new DomainError('WORKSPACE_BUSY','工作区配置正在更新',409,true);
+      let sessions:string[]=[];
+      r.delete(id,expected,ids=>{
+        sessions=ids;
+        for(const sid of ids){
+          assertSessionAvailable(sid);
+          const handle=rt.getHandle(sid);
+          if(running.has(sid)||opened.has(sid)||ending.has(sid)||closing.has(sid)||stopping.has(sid)||imageLocked(sid)||
+            (handle&&(rt.isBusy?.(handle)||rt.isCompacting?.(handle))))
+            throw new DomainError('SESSION_BUSY','工作区有正在执行的操作，请结束后再删除',409,true);
+        }
+      });
+      applicationChanges.removed('workspaces',id);
+      for(const sid of sessions){
+        forgetDeleted(sid);
+        void release(sid).catch(error=>console.error('释放已删除工作区的会话失败',error));
+      }
+      return {deleted:true};
+    },
     async save(id:string|null,body:Record<string,unknown>,credential:string) {
       assertAdminActor();
       const configuration=parseWorkspaceConfiguration(body);
@@ -324,7 +366,8 @@ export function createWorkspaceService(d: { archives?:import('./ports/session-ar
         await Promise.allSettled([...steering].filter(([key])=>JSON.parse(key)[0]===id).map(([,work])=>work));
         await release(id);
         r.deleteSession(workspaceId,id);
-        events.closeSession(id,true);presence.forget(id);states.delete(id);compactState.delete(id);
+        applicationChanges.removed('workspaces',workspaceId,id);
+        forgetDeleted(id);
         return {deleted:true,sessionId:id};
       });
     },

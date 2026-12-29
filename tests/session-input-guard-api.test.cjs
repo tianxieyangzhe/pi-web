@@ -10,6 +10,32 @@ const {createSessionToolsService}=require('../src/application/session-tools-serv
 const {createNativeContextService}=require('../src/application/native-context-service.ts');
 const tick=()=>new Promise(setImmediate);
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
+for (const mode of ['project','workspace']) test(`${mode} deletion ends subscribed leases with a deletion reason`,async t=>{
+ const f=fixture({});t.after(()=>f.close());
+ let service,owner,id,lease;
+ if(mode==='workspace'){
+  service=f.service;
+  owner=(await service.save(null,{name:'W',projects:[{rootPath:f.a}]},'w')).id;
+  id=service.createSession(owner,{},'s').id;
+  lease=(await service.open(owner,id)).leaseId;
+ }else{
+  const projects=createProjectRepository(f.db),sessions=createSessionRepository(f.db);
+  owner=projects.create({name:'P',description:null,kind:'code',rootPath:f.a,status:'active'}).id;
+  id=sessions.create({projectId:owner,purpose:'test',agentId:null,assistantConfiguration:null,mcpIds:[],mcpSnapshots:[]}).id;
+  f.runtime.getHandle=()=>({});f.runtime.close=async()=>{};
+  service=createSessionExecutionService({sessions,projects,runtime:f.runtime,catalog:{getAgent:()=>null,getMcp:()=>null}});
+  lease=(await service.open(id,'open')).leaseId;
+ }
+ const frames=[];
+ const unsubscribe=service.events.subscribe(id,lease,frame=>{if(frame.data.type==='session_closed')frames.push(frame.data.payload);},()=>frames.push('end'));
+ try{
+  await assert.rejects(service.deleteSession('wrong',id),{code:'NOT_FOUND'});
+  assert.deepEqual(frames,[]);
+  assert.deepEqual(await service.deleteSession(owner,id),{deleted:true,sessionId:id});
+  assert.deepEqual(frames,[{status:'closed',reason:'deleted'},'end']);
+  assert.throws(()=>service.events.subscribe(id,lease,()=>{},()=>{}));
+ }finally{unsubscribe();}
+});
 async function setup(t,mode,prepareTools){
  const f=fixture({prepareTools});
  function watch(events,id,lease){

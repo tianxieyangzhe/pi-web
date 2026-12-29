@@ -3,6 +3,7 @@ export type FileBlock =
   | { type: 'heading'; level: number; text: string }
   | { type: 'table'; rows: string[][] };
 
+export type FileLinkTarget = { type: 'directory'; path: string } | { type: 'file'; preview: FilePreview };
 export type FilePreview = {
   path: string;
   content: string;

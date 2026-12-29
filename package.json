@@ -12,6 +12,7 @@
     "release": "node scripts/release.cjs",
     "package:launcher": "node scripts/portable/package-launcher.cjs",
     "package:mac": "node scripts/portable/package-mac.cjs",
+    "serve": "npm run build && npm start",
     "start": "next start --hostname 0.0.0.0",
     "systemd": "node scripts/systemd.cjs",
     "lint": "tsc --noEmit",

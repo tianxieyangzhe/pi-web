@@ -21,7 +21,12 @@ async function workspaceApiBody(request:Request,segments:string[]=[]) {
     if (resourceWrite || projectChanges || workspaceId === 'directories' || action === 'files/open') assertAdminActor();
     if (workspaceId && workspaceId !== 'directories') assertVisibleWorkspace(workspaceId);
     if(!workspaceId){if(method==='GET')return dataResponse(service.list());if(method==='POST')return dataResponse(await service.save(null,await jsonBody(request),request.headers.get('idempotency-key')??''),{status:201});}
+    else if(workspaceId==='directories'&&!collection&&method==='POST')return dataResponse(await service.createDirectory(await jsonBody(request)),{status:201});
     else if(workspaceId==='directories'&&method==='GET')return dataResponse(await service.directories(url.searchParams.get('path')??undefined));
+    else if(!collection&&method==='DELETE'){
+      exactKeys(await emptyBody(request),[]);
+      return dataResponse(service.deleteWorkspace(workspaceId,request.headers.get('if-match')??''));
+    }
     else if(!collection){if(method==='GET')return dataResponse(service.get(workspaceId));if(method==='PUT')return dataResponse(await service.save(workspaceId,await jsonBody(request),request.headers.get('if-match')??''));}
     else if(collection==='projects'&&sessionId&&action==='changes'&&method==='GET'){
       if(typeof service.projectChanges!=='function')throw new DomainError('SERVICE_RESTART_REQUIRED','项目 Git 服务尚未加载，请重新加载应用服务',503,true);
@@ -29,7 +34,7 @@ async function workspaceApiBody(request:Request,segments:string[]=[]) {
     }
     else if(collection==='projects'&&sessionId&&action==='files/open'&&method==='POST'){if(typeof service.openFile!=='function')throw new DomainError('SERVICE_RESTART_REQUIRED','请重新加载文件服务',503,true);exactKeys(await emptyBody(request),[]);return dataResponse(await service.openFile(workspaceId,sessionId,url.searchParams.get('path')??''));}
     else if(collection==='projects'&&sessionId&&action==='files/download'&&method==='GET')return fileDownloadResponse(await service.downloadFile(workspaceId,sessionId,url.searchParams.get('path')??''));
-    else if(collection==='projects'&&sessionId&&action==='files/content'&&method==='GET')return dataResponse(await service.readFile(workspaceId,sessionId,url.searchParams.get('path')??''));
+    else if(collection==='projects'&&sessionId&&action==='files/content'&&method==='GET')return dataResponse(await service.readFile(workspaceId,sessionId,url.searchParams.get('path'),url.searchParams.get('target')==='link'),{headers:{'cache-control':'no-store'}});
     else if(collection==='projects'&&sessionId&&action==='files'&&method==='GET')return dataResponse(await service.files(workspaceId,sessionId,url.searchParams.get('path')??''));
     else if(collection==='sessions') {
       if(!sessionId){if(method==='GET')return dataResponse(service.sessions(workspaceId));if(method==='POST')return dataResponse(service.createSession(workspaceId,await jsonBody(request),request.headers.get('idempotency-key')??''),{status:201});}

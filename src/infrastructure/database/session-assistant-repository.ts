@@ -31,7 +31,7 @@ export function createSessionAssistantStore(db:Database.Database,assertWritable:
       const agent=db.prepare('SELECT name,status FROM agents WHERE id=?').get(assistantId) as {name:string;status:string}|undefined;
       return {assistantId,name:agent?.name??'助手不可用',available:agent?.status==='active',writeETag};
     },
-    write(value,assistantId,etag) {
+    write(value,assistantId,etag,afterUpdate) {
       assertWritable();
       return db.transaction(()=>{
         const current=selection(value);
@@ -39,6 +39,7 @@ export function createSessionAssistantStore(db:Database.Database,assertWritable:
         if (current.writeETag!==etag) throw new DomainError('WRITE_CONFLICT','会话选择已变化',409,true);
         validateSessionAssistant(db,value,assistantId,current.row);
         db.prepare(`UPDATE ${current.table} SET assistant_id=? WHERE ${current.where}`).run(assistantId,...current.params);
+        afterUpdate?.();
         return this.read(value);
       }).immediate();
     }

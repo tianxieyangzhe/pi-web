@@ -4,7 +4,7 @@ import { DomainError } from '@/domain/errors';
 import { revealFile } from '@/infrastructure/projects/reveal-file.server';
 import type { WorkspaceProject } from '@/domain/workspace';
 import { workspaceReferenceTarget } from './reference-path.server';
-import { downloadProjectFileAt, previewProjectFileAt, resolveProjectReferenceAt } from '@/infrastructure/projects/project-files.server';
+import { downloadProjectFileAt, previewProjectFileAt, projectLinkTargetAt, resolveProjectReferenceAt } from '@/infrastructure/projects/project-files.server';
 
 async function fileRoot(projects:WorkspaceProject[],projectId:string,relative:string){
   try{
@@ -27,8 +27,9 @@ export async function downloadWorkspaceFile(projects:WorkspaceProject[],projectI
     return download;
   }catch(error){if('stream' in download)await download.stream.cancel();throw error;}
 }
-export async function readWorkspaceFile(projects:WorkspaceProject[],projectId:string,relative:string){
-  return previewProjectFileAt(await fileRoot(projects,projectId,relative),relative);
+export async function readWorkspaceFile(projects:WorkspaceProject[],projectId:string,relative:string,link=false){
+  const root=await fileRoot(projects,projectId,relative);
+  return link ? projectLinkTargetAt(root,relative) : previewProjectFileAt(root,relative);
 }
 export async function openWorkspaceFile(projects:WorkspaceProject[],projectId:string,relative:string){
   const root=await fileRoot(projects,projectId,relative);

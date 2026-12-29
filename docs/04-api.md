@@ -37,7 +37,7 @@
 | `PATCH P`、`DELETE P` | 按版本修改或删除。受引用时拒绝删除，不删除磁盘目录 |
 | `GET /workspaces`、`GET W` | 工作区列表或有序成员详情 |
 | `POST /workspaces`、`PUT W` | 名称及 1～32 个目录。幂等创建，按版本整组更新 |
-| `GET /workspaces/directories` | 管理员按路径列出直接子目录 |
+| `GET /workspaces/directories`、`POST /workspaces/directories` | 管理员列出或创建直接子目录，参数及错误见 [06](06-workspace.md) WSP-020 |
 | `GET/POST P/sessions`、`GET/POST W/sessions` | 列表或幂等创建。可传 `purpose`、`assistantId`，工作区另可传 `defaultProjectId`。创建返回 201 |
 | `GET S`、`DELETE S` | 读取详情或删除所属会话，删除请求无正文 |
 | `PATCH S/organization` | `If-Match` 传 `organizationETag`，正文仅传 `archived` 或 `beforeId` |
@@ -56,7 +56,7 @@
 | `POST S/messages` | 租约和幂等键。<br>`content` 及可选 `references`、`webSearch`、`toolSearch`、`toolOptions`。<br>202 表示已受理，结果从事件和历史读取 |
 | `POST S/steer` | 租约和幂等键，仅传 `content`，运行中入队返回 202 |
 | `POST S/interrupt`、`POST S/end`、`POST S/restore` | 空正文，分别中断、关闭或按已有原生身份恢复。独立项目传幂等键 |
-| `GET/PUT S/assistant` | 读取选择，或带版本和租约提交 `assistantId` |
+| `GET/PUT S/assistant` | 读取选择，或带版本和租约提交 `assistantId`，成功后已有句柄的 `context/content` 立即反映新助手，见 [14](14-system-prompt-tags.md) |
 | `GET/POST/DELETE S/context-files` | 查询清单、按 `references:[{projectId,path}]` 添加、按 `id` 移除。写入带版本和租约 |
 
 ## 会话检查
@@ -79,6 +79,7 @@
 | 路径 | 方法与结果 |
 | --- | --- |
 | `P/files`、`W/projects/:memberId/files` | GET 目录。下级 `GET content` 预览、`GET download` 下载、`POST open` 在宿主打开，按 `path` 定位 |
+| `GET P/files/content`、`GET W/projects/:memberId/files/content` 带 `target=link` | 会话显式链接点击时使用，沿用所属范围读取许可与路径校验。`path` 必传，空串表示项目根。服务端核验文件系统类型，目录返回 `{type:'directory',path}`，文件返回 `{type:'file',preview:FilePreview}`。缺失 404、越界或禁止读取 403、非常规目标 400。无写入、不调用 Pi、不需要幂等键。省略 `target` 时保持原预览契约。 |
 | `S/files`、`/files` | 仅提供上述三个子路径。前者限定会话，后者限管理员 |
 | `/me/files` | GET 列表、DELETE 删除。子路径 `POST resolve`、`GET content`、`GET download` 只处理本人文件 |
 | `GET P/changes`、`GET W/projects/:memberId/changes` | 查询 Git 变更 |
@@ -153,7 +154,7 @@
 | GET /projects；GET P | 无正文→ProjectDTO[] / ProjectDTO | 只读 projects；单条不存在404 |
 | POST /projects | {name,rootPath,description?,kind?}→201 ProjectDTO | 名称/说明限额见数据库模型，kind默认code、description默认null；<br>验证可访问真实目录，单事务 INSERT projects、status=active；<br>重复独立项目根路径 ROOT_PATH_CONFLICT/409；不创建磁盘目录/Pi |
 | PATCH P | {name?,description?,kind?,rootPath?,status?}、If-Match→200 ProjectDTO | 至少一项；范围字段不能由客户端覆盖。事务 UPDATE 指定列及 updated_at；<br>改目录时只要已有 Session/其他FK引用即 PROJECT_REFERENCED/409（含未启动会话），其他字段可更新；<br>状态变更与本项目执行协调，已有打开/运行/压缩时 SESSION_BUSY/409 |
-| DELETE P | 无正文、If-Match→200 {deleted:true} | 无Session/其他引用、无本项目进行中创建；事务只DELETE projects；FK失败PROJECT_REFERENCED/409，目录/文件不删除 |
+| DELETE P、DELETE /api/workspaces/:workspaceId | 管理员设置页，无正文、If-Match→200 {deleted:true}，按资源 ID 与版本校验，无额外幂等键 | 依 02、03 清理所属数据库记录并结束订阅。非管理员或日常项目 403、目标不存在或重复删除 404、缺版本 428、版本冲突 WRITE_CONFLICT、活动会话 SESSION_BUSY、配置更新 WORKSPACE_BUSY 或在线授权 RESOURCE_USER_ONLINE 返回 409。保留磁盘文件 |
 | GET P/sessions；GET S | 无正文→SessionDTO[] / SessionDTO | 从 sessions 与当前运行状态投影；列表按created_at,id排序；读取损坏记录返回错误，不跳过或伪造空列表 |
 | POST P/sessions | {assistantId?,purpose?}、Idempotency-Key→201 SessionDTO | 创建助手选择及幂等事务按14；原生引用初始为空，不调用模型/Pi |
 | POST S/interrupt | 无正文、Idempotency-Key→200 SessionDTO | 无须active或lease；<br>会话门禁内仅对本进程主请求调用abort，等待真实settled，释放原请求锁由原请求负责；<br>无可取消请求 SESSION_NOT_RUNNING/409；压缩需compact/cancel；<br>无法确认中止 REQUEST_UNKNOWN/409，不强行销毁句柄 |
@@ -190,6 +191,7 @@
 - 跨连接快照先于entry_link到达时，按所属Session和真实entryId消除临时节点，不能等待下一份相同快照或按文本猜测。
 - 会话SSE重连在ready后补发本进程已确认的entry_link，仍包含sessionId、temporaryId、entryId及原关联payload，runId和sequence为null；与实时关联同样幂等应用。映射仅进程内保留，显式关闭或删除时清理。
 - 发送要求会话lease、树和清单均就绪。
+- 项目和工作区 DELETE 提交成功后，所属 SSE 发送 `session_closed`，payload 为 `{status:'closed',reason:'deleted'}`，服务端撤销租约。普通关闭保留 `{status:'closed'}`。删除失败不发送删除终态。无新增持久字段或 Pi 调用。
 - pong仅应答所属SSE服务端ping，不是业务查询，保留原挑战校验。
 
 ## PUSH-001｜共享资源订阅
@@ -205,7 +207,7 @@
 - snapshot={resource,data}，catalog={projects,agents,mcps,workspaces}，navigation按02，其他资源直接为既有接口DTO。
 - 服务端在提交成功、运行状态变化、原生追加/关联/终态、规则任务进度变化后合并通知并推送受影响资源的新快照。
 - 每连接每资源串行发送，慢读取期间合并后续通知，不能乱序覆盖。
-- 已删除资源或读取失败发送resource_error={resource,error:{code,message}}，页面保留数据但明确不可用。
+- 已订阅目标在本连接期间删除提交后，停止对应路径及子资源读取，丢弃在途结果并发送 `resource_removed={resource}`，客户端释放对应快照及订阅。目录、导航和未删除的父列表正常更新。首次订阅不存在的资源或其他读取失败仍发送 `resource_error={resource,error:{code,message}}`。
 - 连接首次及重连发送全量当前快照，不重放历史事件。
 - 每30秒仅发送SSE注释保活，不做业务查询。
 - 取消/断开清理监听、合并队列及定时器，背压超限断开以便重新同步。

@@ -11,6 +11,32 @@ import type { SessionRunMetrics } from '../../../src/domain/session-run-metrics'
 export type SessionOperationRunner = <T>(work: () => Promise<T>) => Promise<T>;
 export type TemporaryNode = { retryOutput?: boolean; key: string; entryId: string | null; afterEntryId?: string | null; beforeEntryId?: string; events: PiStreamEvent[] };
 const empty: SessionTree = { entries: [], activeLeafId: null };
+
+// Snapshots are JSON. Compare strings directly so image data never needs re-encoding.
+function sameSnapshot(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((value, i) => sameSnapshot(value, b[i]));
+  if (Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) &&
+    sameSnapshot((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+}
+
+function reconcileTree(previous: SessionTree, snapshot: SessionTree): SessionTree {
+  if (!previous.entries.length) return snapshot;
+  const { entries, ...metadata } = snapshot;
+  const { entries: oldEntries, ...oldMetadata } = previous;
+  let changed = entries.length !== oldEntries.length;
+  const merged = entries.map((item, index) => {
+    const old = oldEntries[index];
+    if (old?.entry.id === item.entry.id && sameSnapshot(old, item)) return old;
+    changed = true;
+    return item;
+  });
+  if (!changed && sameSnapshot(oldMetadata, metadata)) return previous;
+  return { ...metadata, entries: changed ? merged : oldEntries };
+}
 export function useSessionTree(base: string | null, read: () => Promise<SessionTree>, changed?: () => Promise<void>) {
   const [tree, setTree] = useState<SessionTree>(empty), [temporary, setTemporary] = useState<TemporaryNode[]>([]);
   const [imageActivity, setImageActivity] = useState<ImageActivity | null>(null);
@@ -25,6 +51,7 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
   const metricsRequest=useRef<string|null>(null);
   const [contextFiles,setContextFiles]=useState<SessionContextFilesView>({files:[],writeETag:""});
   const [contextReady,setContextReady]=useState(false);
+  const [settledBase,setSettledBase]=useState<string|null>(null);
   const contextRef=useRef(contextFiles);contextRef.current=contextFiles;
   const contextMutation=useRef(false);
   const [pendingText, setPendingText] = useState(""), [retry, setRetry] = useState(0);
@@ -43,7 +70,7 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
   },[base]);
   useEffect(()=>{setTree(empty);setTemporary([]);setClosed(false);setContextFiles({files:[],writeETag:''});setContextReady(false);},[base]);
   useEffect(() => {
-    setContextReady(false);setModelSearch([]);setImageActivity(null);
+    setSettledBase(null);setContextReady(false);setModelSearch([]);setImageActivity(null);
     setRunMetrics(null);metricsRequest.current=null;
     setTemporary([]); setSteeringQueue([]); setPendingText(""); setReady(false); setRunning(false); setError(""); lease.current = null;
     setConnection('closed');setCompacting(false);
@@ -59,13 +86,14 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
     let latestAssistant:string|undefined, searchKey:string|undefined, searchTarget:string|undefined;
     // A retry can start another Pi agent run within the same user request.
     let activeRetry: { key: string; runId: string; waiting: boolean } | undefined;
-    const updateReady=()=>{if(disposed)return;setContextReady(treeReady&&filesReady);if(treeReady&&filesReady&&snapshotError){const previous=snapshotError;snapshotError='';setError(current=>current===previous?'':current);}};
+    const updateReady=()=>{if(disposed)return;if((treeReady&&filesReady)||snapshotError)setSettledBase(base);setContextReady(treeReady&&filesReady);if(treeReady&&filesReady&&snapshotError){const previous=snapshotError;snapshotError='';setError(current=>current===previous?'':current);}};
     const applyTree=(snapshot:SessionTree)=>{
       if(disposed)return;
       persistedIds.clear();for(const item of snapshot.entries)persistedIds.add(item.entry.id);
       lastEntryId=snapshot.entries.at(-1)?.entry.id??null;
-      setTree(snapshot);treeReady=true;updateReady();
-      setTemporary(items=>items.filter(item=>!item.entryId||!persistedIds.has(item.entryId)));
+      setTree(previous=>reconcileTree(previous,snapshot));treeReady=true;updateReady();
+      setTemporary(items=>items.some(item=>item.entryId&&persistedIds.has(item.entryId))
+        ? items.filter(item=>!item.entryId||!persistedIds.has(item.entryId)) : items);
     };
     const applyFiles=(files:SessionContextFilesView)=>{if(disposed)return;contextRef.current=files;setContextFiles(files);filesReady=true;updateReady();};
     const subscribeSnapshots=()=>{
@@ -153,6 +181,9 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
         }
         return;
       }
+      // Reconnect replays links before the fresh snapshot. Keep new links even if their rows are still pending.
+      if (event.type === 'entry_link' && event.temporaryId && event.entryId &&
+          links.get(`native:${event.temporaryId}`) === event.entryId) return;
       if (event.type === 'session_state' || event.type === 'error' || event.type === 'entry_link') {
         setContextRevision(n => n + 1);
       }
@@ -168,7 +199,10 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
         const key = `native:${event.temporaryId}`;
         links.set(key,event.entryId);
         if(timelineAnchor===key)timelineAnchor=event.entryId;
-        setTemporary(items => items.map(item => ({...item,...(item.key===key?{entryId:event.entryId}:{}),...(item.afterEntryId===key?{afterEntryId:event.entryId}:{}),...(item.beforeEntryId===key?{beforeEntryId:event.entryId!}:{})})).filter(item=>!item.entryId||!persistedIds.has(item.entryId)));
+        setTemporary(items => {
+          if (!items.some(item => item.key === key || item.afterEntryId === key || item.beforeEntryId === key)) return items;
+          return items.map(item => ({...item,...(item.key===key?{entryId:event.entryId}:{}),...(item.afterEntryId===key?{afterEntryId:event.entryId}:{}),...(item.beforeEntryId===key?{beforeEntryId:event.entryId!}:{})})).filter(item=>!item.entryId||!persistedIds.has(item.entryId));
+        });
         return;
       }
       if (event.type === "entry_appended") {
@@ -204,10 +238,11 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
     const disconnect = subscribeSession(base, {
       onReady: async opened => { if (disposed) return; lease.current = opened;metricsRequest.current=opened.runMetrics?.requestId??null;setRunMetrics(opened.runMetrics??null); setConnection('open');setImageActivity(opened.activity?.image??null);setReady(opened.status !== "unavailable"); setRunning(opened.activity?.running??opened.status === "running");setCompacting(opened.activity?.compacting??false);setSteeringQueue(opened.activity?.steering??[]);setEventRevision(n=>n+1); setError(opened.outcome === "REQUEST_UNKNOWN" ? "此前请求结果待核对。请打开检查面板核对 Pi 历史；确认后可解除阻塞。" : ""); subscribeSnapshots(); },
       onEvent: receive,
-      onError: cause => { if (!disposed) setError(cause.message); },
+      onError: cause => { if (!disposed) {setSettledBase(base);setError(cause.message);} },
       onDisconnect: () => {
         activeRetry = undefined;
-        setTemporary(items => items.filter(item => !item.key.startsWith('retry:')));
+        setTemporary(items => items.some(item => item.key.startsWith('retry:'))
+          ? items.filter(item => !item.key.startsWith('retry:')) : items);
         releaseSnapshots?.();
         releaseSnapshots = undefined;
         if (disposed) return;
@@ -271,5 +306,5 @@ export function useSessionTree(base: string | null, read: () => Promise<SessionT
     setReady(true);setError("");setEventRevision(n => n + 1);
   }, [base]);
   const updateCompacting=useCallback((busy:boolean)=>{if(currentBase.current===base)setCompacting(busy);},[base]);
-  return { imageActivity, operationPending, runOperation, setCompacting:updateCompacting, assistantRevision, modelRevision, contextRevision: contextRevision + eventRevision, modelSearch, modelApplied, tree, temporary, steeringQueue, runMetrics, contextFiles:contextFiles.files, addContextFiles:(items:import('../../../src/domain/message-references').MessageReference[])=>changeContextFiles('POST',items),removeContextFile:(id:string)=>changeContextFiles('DELETE',id),ready:ready&&contextReady,connection,compacting,eventRevision,close:()=>setClosed(true), leaseId: lease.current?.leaseId ?? null, running, setRunning, pendingText, error, setError, send, refresh: useCallback(() => refreshRef.current(), []), retryOpen: () => {setClosed(false);setRetry(n => n + 1);} };
+  return { initialLoadSettled:!!base&&(settledBase===base||closed), imageActivity, operationPending, runOperation, setCompacting:updateCompacting, assistantRevision, modelRevision, contextRevision: contextRevision + eventRevision, modelSearch, modelApplied, tree, temporary, steeringQueue, runMetrics, contextFiles:contextFiles.files, addContextFiles:(items:import('../../../src/domain/message-references').MessageReference[])=>changeContextFiles('POST',items),removeContextFile:(id:string)=>changeContextFiles('DELETE',id),ready:ready&&contextReady,connection,compacting,eventRevision,close:()=>setClosed(true), leaseId: lease.current?.leaseId ?? null, running, setRunning, pendingText, error, setError, send, refresh: useCallback(() => refreshRef.current(), []), retryOpen: () => {setClosed(false);setRetry(n => n + 1);} };
 }

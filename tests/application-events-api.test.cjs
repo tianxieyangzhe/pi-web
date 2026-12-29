@@ -39,7 +39,7 @@ function setup(){
   return original.call(this,name,...args);
  };
  let route;try{route=require(routeEntry);}finally{Module._load=original;delete require.cache[entry];delete require.cache[routeEntry];}
- return {...f,p,identity,trees,files,get messageReads(){return messageReads;},get fileReads(){return fileReads;},projects,sessions,events,active,workspaceEvents,workspaceActive,get previews(){return previews;},open(resources,signal){return route.GET(new Request('http://localhost/api/events?'+new URLSearchParams({resources:JSON.stringify(resources)}),{signal}));}};
+ return {...f,p,catalog,identity,trees,files,get messageReads(){return messageReads;},get fileReads(){return fileReads;},projects,sessions,events,active,workspaceEvents,workspaceActive,get previews(){return previews;},open(resources,signal){return route.GET(new Request('http://localhost/api/events?'+new URLSearchParams({resources:JSON.stringify(resources)}),{signal}));}};
 }
 function stream(response){
  assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/text\/event-stream/);assert.equal(response.headers.get('cache-control'),'no-store, no-transform');
@@ -90,6 +90,26 @@ test('GET events keeps workspace lists scoped and reports removal without disrup
   const resource=`/api/workspaces/${w.id}/sessions`;s=stream(f.open([resource,'navigation']));assert.deepEqual((await s.next(resource)).data,[]);await s.next('navigation');
   const own=f.repository.createSession(w.id,undefined,'Own session','own-session');const values=(await s.next(resource)).data;assert.deepEqual(values.map(v=>v.id),[own.id]);assert(!values.some(v=>v.id===unrelated.id));
   f.repository.deleteSession(w.id,own.id);assert.deepEqual((await s.next(resource)).data,[]);
+ }finally{await s?.close();f.close();}
+});
+test('GET events retires deleted resources without ending catalog or unrelated subscriptions',{timeout:4000},async()=>{
+ const f=setup();let s;try{
+  const w=await f.service.save(null,{name:'W',projects:[{rootPath:f.b}]},'w');
+  const session=f.service.createSession(w.id,{},'s');
+  const project=`/api/projects/${f.p.id}/sessions`,workspace=`/api/workspaces/${w.id}/sessions`;
+  const messages=`${workspace}/${session.id}/messages`,files=`${workspace}/${session.id}/context-files`;
+  const resources=['catalog',project,workspace,messages,files];
+  s=stream(f.open(resources));for(const resource of resources)await s.next(resource);
+  assert.throws(()=>f.catalog.deleteProject(f.p.id,'stale'),{code:'WRITE_CONFLICT'});
+  f.catalog.deleteProject(f.p.id,f.catalog.presentProject(f.p).writeETag);
+  assert.deepEqual(await s.next(project,'resource_removed'),{resource:project});
+  assert.deepEqual((await s.next('catalog')).data.projects,[]);
+  await f.service.deleteSession(w.id,session.id);
+  for(const resource of [messages,files])assert.deepEqual(await s.next(resource,'resource_removed'),{resource});
+  assert.deepEqual((await s.next(workspace)).data,[]);
+  f.service.deleteWorkspace(w.id,w.writeETag);
+  assert.deepEqual(await s.next(workspace,'resource_removed'),{resource:workspace});
+  assert.deepEqual((await s.next('catalog')).data.workspaces,[]);
  }finally{await s?.close();f.close();}
 });
 test('GET events rejects retired project rule subscriptions',async()=>{

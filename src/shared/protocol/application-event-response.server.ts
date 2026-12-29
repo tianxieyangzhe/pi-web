@@ -9,6 +9,7 @@ export function applicationEventResponse(request: Request, resolve: (resource: s
   const encoder = new TextEncoder();
   let ended = false, unsubscribe: (() => void) | undefined, heartbeat: ReturnType<typeof setInterval> | undefined, scheduled: ReturnType<typeof setImmediate> | undefined;
   let finish: (() => void) | undefined;
+  const active = new Set(subscriptions);
   const pending = new Set(subscriptions);
   const lastSent = new Map<string,string>();
   const close = () => {
@@ -35,14 +36,17 @@ export function applicationEventResponse(request: Request, resolve: (resource: s
             const batch = [...pending]; pending.clear();
             for (const subscription of batch) {
               if(ended)break;
+              if(!active.has(subscription))continue;
               try {
-                const data = await subscription.read(), encoded=JSON.stringify(data);
+                const data = await subscription.read();
+                if(!active.has(subscription))continue;
+                const encoded=JSON.stringify(data);
                 if (lastSent.get(subscription.resource) !== encoded) {
                   lastSent.set(subscription.resource, encoded);
                   send('snapshot', `{"resource":${JSON.stringify(subscription.resource)},"data":${encoded}}`);
                 }
               }
-              catch (error) { lastSent.delete(subscription.resource);send('resource_error', JSON.stringify({ resource: subscription.resource, error: { code: error instanceof DomainError ? error.code : 'READ_FAILED', message: error instanceof DomainError ? error.message : '无法同步资源' } })); }
+              catch (error) { if(!active.has(subscription))continue; lastSent.delete(subscription.resource);send('resource_error', JSON.stringify({ resource: subscription.resource, error: { code: error instanceof DomainError ? error.code : 'READ_FAILED', message: error instanceof DomainError ? error.message : '无法同步资源' } })); }
               // Large histories must not monopolize the loop across resources or batches.
               await new Promise<void>(resolve => setImmediate(resolve));
             }
@@ -50,7 +54,18 @@ export function applicationEventResponse(request: Request, resolve: (resource: s
         } finally { reading = false; }
       };
       unsubscribe = applicationChanges.subscribe(change => {
-        for (const subscription of subscriptions) if (subscription.matches(change)) pending.add(subscription);
+        if(change.topic==='removed') {
+          for(const subscription of active) {
+            const {resource}=subscription;
+            if(!resource.startsWith(`${change.key}/`) || !lastSent.has(resource))continue;
+            active.delete(subscription);
+            pending.delete(subscription);
+            lastSent.delete(resource);
+            send('resource_removed',JSON.stringify({resource}));
+          }
+          return;
+        }
+        for (const subscription of active) if (subscription.matches(change)) pending.add(subscription);
         if (!reading && pending.size && !scheduled) scheduled = setImmediate(() => { void flush(); });
       });
       request.signal.addEventListener('abort', abort, { once: true });

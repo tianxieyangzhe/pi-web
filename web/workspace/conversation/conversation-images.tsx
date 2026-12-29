@@ -5,10 +5,10 @@ import { PreviewDialog, type ImagePreview } from '../../components/preview-dialo
 import { sessionImageUrl, type ImageToolDetails, type SessionImageReference } from '../../../src/domain/conversation-images';
 import { downloadFile } from '../../api/file-download';
 
-export const ConversationImages = createContext<{
-  sessionBase: string | null;
+type AttachmentPreview = { sessionBase: string | null; preview: (image: ImagePreview) => void };
+export const AttachmentPreviews = createContext<AttachmentPreview | null>(null);
+export const ConversationImages = createContext<AttachmentPreview & {
   locked: boolean;
-  preview: (image: ImagePreview) => void;
   previewText: (file: { name: string; text: string }) => void;
   attach: (file: SessionImageReference) => void;
 } | null>(null);

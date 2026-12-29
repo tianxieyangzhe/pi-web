@@ -36,6 +36,11 @@ test('message and assistant APIs send current SDK sections to a controlled provi
   },()=>{});
   await send('default');
   assert.equal(requests.length,2);
+  const defaultPrompt = prompt(requests.at(-1));
+  assert.match(defaultPrompt, /回复规范\n- 默认简洁作答[^\n]+\n- 保留关键事实、风险及未完成事项[^\n]+\n\n文件引用/);
+  assert.match(defaultPrompt, /Markdown 链接.*真实绝对路径/);
+  assert.match(defaultPrompt, /跨项目文件须使用实际所属项目的绝对路径/);
+  assert.match(defaultPrompt, /尚未确认存在的文件.*不生成链接/);
   assert.deepEqual(retries.map(event=>event.type),['auto_retry_start','auto_retry_end']);
   assert.equal(retries[0].maxAttempts,1);
   assert.equal(retries[1].success,true);
@@ -44,16 +49,18 @@ test('message and assistant APIs send current SDK sections to a controlled provi
   assert.match(failure.message.errorMessage,/servers are currently busy/);
   assert.equal(edit.type,'context_edit');assert.equal(edit.targetId,failure.id);assert.equal(edit.replacement,null);
   assert.equal(success.parentId,edit.id);assert.equal(success.message.stopReason,'stop');
-  const defaultPrompt=prompt(requests.at(-1));assert(defaultPrompt.includes('<project name="Project" directory='));assert(defaultPrompt.includes('<rules>'));assert(defaultPrompt.includes('<tools>'));assert(!defaultPrompt.includes('<docs>'));assert(!defaultPrompt.includes('<addendum>'));assert(requests.at(-1).tools.length>0);assert(defaultPrompt.includes('<model>'));assert(defaultPrompt.includes('controlled'));
+  assert(defaultPrompt.includes('<project name="Project" directory='));assert(defaultPrompt.includes('<rules>'));assert(defaultPrompt.includes('<tools>'));assert(!defaultPrompt.includes('<docs>'));assert(!defaultPrompt.includes('<addendum>'));assert(requests.at(-1).tools.length>0);assert(defaultPrompt.includes('<model>'));assert(defaultPrompt.includes('controlled'));
   await tools.switchModel('p',record.id,{provider:'controlled',modelId:'controlled-next'},'switch-model',lease);await send('model-switched');const switchedPrompt=prompt(requests.at(-1));assert.equal(requests.at(-1).model,'controlled-next');assert.match(switchedPrompt,/<model>[^]*controlled-next[^]*<\/model>/);assert(!switchedPrompt.includes('<docs>'));
   const a=agents.create({name:'Current',description:null,scope:'project',source:{kind:'project',projectId:'p'},promptMode:'inherit',basePrompt:'',workspaceContent:[],projectContents:[{projectId:'p',content:[{tag:'description',text:'Original details',children:[]}]}],status:'active',isScopeDefault:false});
   let selected=execution.assistant(record.id);execution.changeAssistant(record.id,{assistantId:a.id},selected.writeETag,lease);
+  const context=require('../src/application/native-context-service.ts').createNativeContextService({sessions,projects,runtime,assertWritable(){throw Error('read only');}});
+  assert.match(context.content('p',record.id).systemPrompt,/Original details/);
   hold=true;await tools.accept('p',record.id,{content:'freeze'},'freeze',lease);await waitFor(()=>release!==null);assert(prompt(requests.at(-1)).includes('Original details'));
   agents.update(a.id,{projectContents:[{projectId:'p',content:[{tag:'description',text:'Changed details',children:[]}]}]},currentETag(a));assert(!prompt(requests.at(-1)).includes('Changed details'));release();release=null;hold=false;await waitFor(()=>sessions.get(record.id).state==='idle');
-  await send('next');const nextPrompt=prompt(requests.at(-1));assert(nextPrompt.includes('Changed details'));assert(nextPrompt.includes('<rules>'));assert(!nextPrompt.includes('<docs>'));assert(!nextPrompt.includes('<addendum>'));
+  await send('next');const nextPrompt=prompt(requests.at(-1));assert(nextPrompt.includes('Changed details'));assert.match(nextPrompt, /Markdown 链接.*真实绝对路径/);assert(nextPrompt.includes('<rules>'));assert(!nextPrompt.includes('<docs>'));assert(!nextPrompt.includes('<addendum>'));
   const custom='  USER COMPLETE PROMPT\n<docs>User text stays literal</docs>\n工具由用户说明。  ';const general=agents.create({name:'General',description:null,scope:'general',source:null,promptMode:'replace',basePrompt:custom,workspaceContent:[],projectContents:[],status:'active',isScopeDefault:false});selected=execution.assistant(record.id);execution.changeAssistant(record.id,{assistantId:general.id},selected.writeETag,lease);await send('complete-replacement');assert.equal(prompt(requests.at(-1)),custom);assert(requests.at(-1).tools.length>0);
   const config=require('../src/domain/assistant.ts').currentConfiguration(agents.get(general.id));const xml=require('../src/domain/assistant.ts').applicationPrompt(config,[projects.get('p')],'p');assert.equal(xml,'');const preview=await previewAssistantPrompt(config,root,xml);assert.equal(preview,custom);
-  selected=execution.assistant(record.id);execution.changeAssistant(record.id,{assistantId:'agent_plain'},selected.writeETag,lease);await send('plain');assert.equal(prompt(requests.at(-1)),'');assert(requests.at(-1).tools.length>0);
+  selected=execution.assistant(record.id);execution.changeAssistant(record.id,{assistantId:'agent_plain'},selected.writeETag,lease);assert.equal(context.content('p',record.id).systemPrompt,'');await send('plain');assert.equal(prompt(requests.at(-1)),'');assert(requests.at(-1).tools.length>0);
   unsubscribe();
   assert.deepEqual(sessions.get(record.id).nativeRef,ref);assert.equal(sessions.get(record.id).purpose,'preserve');assert.equal(fs.readdirSync(root).filter(name=>name==='agents'||name==='project-rules').length,0);
  }finally{release?.();await execution.close(record.id);const handle=runtime.getHandle(record.id);if(handle)await runtime.close(handle);await new Promise(resolve=>server.close(resolve));db.close();fs.rmSync(root,{recursive:true,force:true});}

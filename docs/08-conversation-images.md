@@ -35,6 +35,8 @@
 
 ### 当前协议与状态投影
 
+- IMG-101 生成和编辑请求合并模型默认值并通过参数校验后，仅在有效 `output_format` 为 `jpeg` 或 `webp` 时发送 `output_compression`。PNG 或未指定输出格式时自动省略压缩质量，保留格式和 `quality`，直接发出一次请求，不产生参数失败或要求助手重试。Pi 原始调用参数保持不变。
+
 - `openai-images-v1` 通过同步 `POST /images/generations`（JSON）与 `POST /images/edits`（multipart）读取 Base64 原图。可选参数包括 `size`、`quality`、`background`、`n`、`output_format`、`output_compression`、`moderation`，编辑可传 `imageRefs`、`maskRef`、`input_fidelity`。`google-generate-content-v1` 通过 `generateContent` 输入文字及参考图，暴露 `aspectRatio`、`imageSize`，读取 `inlineData`。可选参数由模型填写或沿用该图片模型 `samplingParams` 的已声明参数。中转站型号的能力由配置方按供应商文档声明。图模可在 `samplingParams.imageCapabilities` 按 `generate`、`edit` 分别给出参数名到规则的映射。提供某操作的映射后只暴露其中列出的协议参数，`true` 沿用协议规则，`values` 可限缩枚举或列出有效尺寸，`minimum`、`maximum` 可限缩整数范围。`prompt` 和编辑的 `imageRefs` 始终保留。未声明的操作使用兼容协议参数，但默认省略 `maskRef`。仅当 `samplingParams.imageCapabilities.edit` 明确设置 `maskRef: true` 时才开放蒙版。JPEG 原图可按原格式提交，供应商仍校验其余型号限制。
 - 现有项目与工作区消息接口 `references` 接受 `{imageRef}`，客户端只提交会话内定位符。服务端从所属原生会话目录读取并校验格式，向 Pi 的本轮参考节点写入文本引用及服务端确定的显示名称，不重复上传或保存原件。该引用可用于仅支持文字输入的对话模型。访客不能提交此类引用。无效格式返回 `INVALID_REFERENCES`，不存在或不可读取的会话原图返回 `REFERENCE_UNAVAILABLE`。仍复用消息接口的许可、租约、幂等键和占用冲突。
 - SSE `ready.activity.image` 为 `null` 或 `{active}`，后者表示仍锁定。`active` 是按工具调用 ID 区分的 `{toolCallId,toolName,details}` 数组。工具用原生 `tool_execution_update.partialResult.details` 更新，原生 `toolResult.details` 保存 `kind: conversation-image`、`size?`、`count`、`startedAt`、`stage`、`images?`、`error?`。历史中有图片工具调用且该分支无对应结果、当前无活动时，展示「结果未确认」，保留原始调用，不补写原生结果。图片项为 `{ref,name,mimeType,width,height,index?}`，`index` 表示从零开始的响应位置。部分结果可记录 `failures:[{index,error}]`，保留其他位置的原图。`ref` 是该会话目录内的相对定位符；待执行阶段不持久化到数据库。重连以活动快照及其后收到的进度为准，断开前的工具开始事件或旧进度不会遮盖快照。

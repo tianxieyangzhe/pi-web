@@ -1,3 +1,4 @@
+import {removeOwnedRecords} from './project-user-assignments';
 import {renameScopeAssistant,removeAssistantProject} from './assistant-resource-relations';
 import {validateSessionAssistant} from './session-assistant-repository';
 import { reorderSessionRows } from './reorder-sessions';
@@ -29,6 +30,16 @@ export function createWorkspaceRepository(db: Database.Database): WorkspaceRepos
       const projects = (db.prepare('SELECT * FROM workspace_projects WHERE workspace_id=? ORDER BY ordinal,id').all(id) as Row[]).map(p => ({ id: String(p.id), workspaceId: id, rootPath: String(p.root_path), name: path.basename(String(p.root_path)) || path.parse(String(p.root_path)).root }));
       const result = { id, name: String(row.name), defaultProjectId: projects[0]?.id??'', projects, createdAt: String(row.created_at), updatedAt: String(row.updated_at) };
       return { ...result, writeETag: workspaceETag(result) };
+    },
+    delete(id,expected,check) {
+      assertWritable();
+      db.transaction(()=>{
+        const current=this.get(id);
+        if(!current)throw notFound();
+        if(current.writeETag!==expected)throw new DomainError('WRITE_CONFLICT','工作区已更新，请重新读取',409,true);
+        removeOwnedRecords(db,'workspace',id,check);
+        if(db.prepare('DELETE FROM workspaces WHERE id=?').run(id).changes!==1)throw notFound();
+      }).immediate();
     },
     save(id, input, credential) {
       assertWritable(); return db.transaction(() => {
@@ -82,5 +93,5 @@ export function createWorkspaceRepository(db: Database.Database): WorkspaceRepos
     end(workspaceId,id) { assertWritable(); db.prepare('UPDATE workspace_sessions SET ended_at=? WHERE id=? AND workspace_id=? AND ended_at IS NULL').run(new Date().toISOString(),id,workspaceId); const value = this.session(workspaceId,id); if (!value) throw notFound(); return value; },
 
   };
-  return withGuestWorkspaceSessions(observeRepository(repository,{save:['catalog'],createSession:['sessions'],deleteSession:['sessions'],bindNative:['sessions'],end:['sessions']}), db, assertWritable);
+  return withGuestWorkspaceSessions(observeRepository(repository,{save:['catalog'],delete:['catalog','sessions','users'],createSession:['sessions'],deleteSession:['sessions'],bindNative:['sessions'],end:['sessions']}), db, assertWritable);
 }

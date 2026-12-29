@@ -8,7 +8,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ proj
   try {
     return await withUserRequest(request, async () => {
       const projectId = (await params).projectId; assertVisibleProject(projectId);
-      return dataResponse(projectFileService.read(projectId, new URL(request.url).searchParams.get("path")), {headers:{"cache-control":"no-store"}});
+      const query = new URL(request.url).searchParams;
+      const read = query.get('target') === 'link' ? projectFileService.link : projectFileService.read;
+      return dataResponse(read(projectId, query.get('path')), {headers:{"cache-control":"no-store"}});
     });
   } catch (error) { const response=errorResponse(error);response.headers.set("cache-control","no-store");return response; }
 }

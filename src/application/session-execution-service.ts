@@ -1,5 +1,6 @@
 import {applicationChanges} from './application-changes';
 import {sessionFileChanges} from './session-file-changes';
+import {switchSessionAssistant} from './session-assistant-service';
 import {projectAssistantContext} from './assistant-context';
 import { createSessionRunMetrics, sessionTokenUsage, latestRunTokenUsage } from './session-run-metrics';
 import { SessionEvents } from "./session-events";
@@ -90,6 +91,12 @@ export function createSessionExecutionService(dependencies: {
     if (controls.has(id)) return;
     const handle = runtime.getHandle(id); if (handle) { observed.get(id)?.unsubscribe(); observed.delete(id); void runtime.close(handle); }
   }
+  function forgetDeleted(id:string) {
+    for (const [key,lease] of leases) if(lease.sessionId===id)leases.delete(key);
+    for (const [key,record] of idempotency) if(record.sessionId===id)idempotency.delete(key);
+    events.closeSession(id,'deleted');
+    observed.get(id)?.unsubscribe(); observed.delete(id); clearTimer(id); runBoundaries.delete(id);
+  }
   function assertLease(id: string, leaseId: string | null) {
     assertSessionAvailable(id);
     const lease = leaseId ? leases.get(leaseId) : undefined;
@@ -161,7 +168,12 @@ export function createSessionExecutionService(dependencies: {
       dependencies.assertContextWritable?.(value.projectId,sessionId);
       if(controls.has(sessionId)||openings.has(sessionId)||closing.has(sessionId))throw new DomainError('SESSION_BUSY','会话正在运行或切换',409,true);
       if(!dependencies.assistants)throw new DomainError('SERVICE_RESTART_REQUIRED','助手服务需要重新加载',503,true);
-      acquireSession(sessionId);try{const result=dependencies.assistants.write({scope:'project',ownerId:value.projectId,sessionId},body,etag);events.agent(sessionId,{type:'context_changed'});return result;}finally{releaseSession(sessionId);}
+      acquireSession(sessionId);
+      try {
+        const result=switchSessionAssistant(dependencies.assistants,runtime,{scope:'project',ownerId:value.projectId,sessionId},body,etag,()=>runtimeInput(value,true,true));
+        events.agent(sessionId,{type:'context_changed'});
+        return result;
+      } finally { releaseSession(sessionId); }
     },
     contextFiles(sessionId:string) {
       session(sessionId);
@@ -180,6 +192,20 @@ export function createSessionExecutionService(dependencies: {
       });applicationChanges.publish({topic:"context-files",key:sessionId});events.agent(sessionId,{type:"context_changed"});return result;}finally{releaseSession(sessionId);}
     },
     hasLease,
+    deletion: {
+      assertIdle(id:string) {
+        assertSessionAvailable(id);
+        const handle=runtime.getHandle(id);
+        if(controls.has(id)||openings.has(id)||closing.has(id)||locks.has(id)||steering.get(id)?.size||
+          (handle&&(runtime.isBusy?.(handle)||runtime.isCompacting?.(handle)||runtime.imageActivity?.(handle))))
+          throw new DomainError('SESSION_BUSY','项目有正在执行的操作，请结束后再删除',409,true);
+      },
+      forgetDeleted(id:string) {
+        forgetDeleted(id);
+        const handle=runtime.getHandle(id);
+        if(handle)void runtime.close(handle).catch(error=>console.error('释放已删除项目的会话失败',error));
+      },
+    },
     async open(sessionId: string, key: string, readOnly = false) {
       assertSessionAvailable(sessionId);
       if (closing.has(sessionId)) throw new DomainError('SESSION_BUSY', '会话正在关闭或删除', 409, true);
@@ -443,9 +469,8 @@ export function createSessionExecutionService(dependencies: {
         if(settledHandle&&settledHandle!==handle&&runtime.stopForDeletion)await runtime.stopForDeletion(settledHandle);
         if(settledHandle)await runtime.close(settledHandle);
         sessions.delete(projectId, sessionId);
-        events.closeSession(sessionId,true);observed.get(sessionId)?.unsubscribe(); observed.delete(sessionId); clearTimer(sessionId);
-        for (const [key, lease] of leases) if (lease.sessionId === sessionId) leases.delete(key);
-        for (const [key, record] of idempotency) if (record.sessionId === sessionId) idempotency.delete(key);
+        applicationChanges.removed('projects',projectId,sessionId);
+        forgetDeleted(sessionId);
         return { deleted: true, sessionId };
       });
     },

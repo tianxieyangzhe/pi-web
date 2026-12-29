@@ -162,7 +162,7 @@ UI-059｜Workspace 会话复用 21 的输入区及会话检查入口布局，验
 
 **OPT-015**
 
-- 共享资源SSE或当前Session实际断链、心跳失败或session_closed后，锁定当前页面，显示不可关闭的“连接已断开，请刷新页面”模态提示，唯一操作为完整刷新，不自动跳转或重放请求。
+- 共享资源SSE或当前Session实际断链、心跳失败或非删除的session_closed后，锁定当前页面，显示不可关闭的“连接已断开，请刷新页面”模态提示，唯一操作为完整刷新，不自动跳转或重放请求。
 - 后台任务、Pi身份与API不变。
 - 主动切换、关闭、后台暂停及已替换连接迟到错误不触发。
 - 回到前台按原open/订阅和ready校验恢复。
@@ -404,7 +404,7 @@ UI-059｜Workspace 会话复用 21 的输入区及会话检查入口布局，验
 
 - 工作区配置页面与独立项目设置共享21的主画布布局及保存/取消反馈，继续使用本章已有配置API和幂等键，失败保留草稿，提交中禁用关闭/取消。
 - 切换对象后晚响应不重新导航。
-- Workspace无物理删除/归档入口，成员及Session主项目规则见本章与14。
+- WSP-019（待复验）：管理员从工作区设置确认一次直接删除工作区及所属数据库记录，无需先清空会话、专属助手或成员。成功移除对应选择与导航，失败保留设置与数据。确认时说明保留磁盘文件、同目录独立项目及其他工作区。事务和运行边界见 02、03、04。
 - 共享交互的定向验收见16 SETTINGS-001：settings-layout-behavior覆盖工作区提交中禁用、失败保留、同载荷重试保持幂等键、未修改不提交及晚响应隔离。
 - workspace-settings-api验证HTTP字段投影。
 - 此子项完成不代表WSP-017整体验收。
@@ -509,6 +509,7 @@ Workspace ── 项目集合 ── WorkspaceProject *
 | GET /workspaces；GET /workspaces/:id | WorkspaceDTO（id/name/defaultProjectId/projects/writeETag；defaultProjectId只从成员首项派生） | 只读本范围；旧库不伪装空列表 |
 | POST /workspaces | name、projects[{rootPath}] → WorkspaceDTO | 1..32 项、名称 1..120 字；服务端检查所选项为可访问目录，不查询其他范围路径；同事务插入工作区及有序项目 |
 | PUT /workspaces/:id | name、projects[{id?,rootPath}] → WorkspaceDTO | If-Match；整组保存，受引用默认目录固定；无运行/压缩 才允许，不同步其他范围 |
+| POST /workspaces/directories | 管理员提交 `{parent,name}`，成功 201 `{path}` | 仅在已确认的规范绝对父目录下创建一级目录。名称去首尾空白，禁止空名、`.`、`..`、分隔符及控制字符。参数错误 400、同名 409、父目录不可用 422、权限不足 403。以目标路径独占创建，无单独幂等键，不自动重试或覆盖。 |
 | GET /workspaces/directories?path= | DirectoryDTO（path/parent/directories[{name,path}]） | 仅目录元数据，不读文件；缺省为服务 cwd；可信部署边界，不授予模型权限 |
 | GET/POST /workspaces/:id/sessions | POST defaultProjectId?、purpose?、assistantId? → WorkspaceSessionDTO | 主项目省略取首项，助手省略用默认；同一行保存Session及当前助手，表结构与历史映射见14 PROMPT-010，重复创建返回同一记录；GET 返回本工作区会话 |
 | GET /workspaces/:id/sessions/:sid | WorkspaceSessionDTO（id/workspaceId/defaultProjectId/purpose/status/allowedActions） | 核验精确工作区归属，不下发 nativeRef |
@@ -1054,6 +1055,7 @@ SEARCH-005：工作区复用03实时事件契约及共享页面投影，不新�
 - 失败、加载及输入路径未确认时禁止批选和添加，旧请求响应不得恢复选择。
 - 取消不更改项目草稿。未进入批选时仍支持选择当前目录。
 - 独立项目入口仍为单目录选择，不显示批选按钮。
+- WSP-020（待复验）：项目和工作区共用目录选择器提供「新建目录」，在当前目录输入名称后创建并选用，工作区保留已勾选的子目录并遵守 32 项上限。失败保留输入与列表。实际创建立即生效，取消表单或删除资源均保留目录。
 
 **模型与API**
 

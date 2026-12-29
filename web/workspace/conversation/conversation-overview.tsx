@@ -2,8 +2,8 @@ import { memo, useEffect, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 
 type Props = { viewport: RefObject<HTMLDivElement | null>; content: RefObject<HTMLDivElement | null> };
-type Input = { row: HTMLElement; top: number; tick: number };
-type Layout = { inputs: Input[]; total: number; capacity: number; offset: number };
+type Input = { row: HTMLElement; top: number; bottom: number; tick: number };
+type Layout = { inputs: Input[]; end: number; total: number; capacity: number; offset: number };
 const step = 10;
 const inputColor = '#00c853';
 const currentColor = 'var(--overview-current, #171717)';
@@ -14,20 +14,25 @@ function measureLayout(node: HTMLElement, body: HTMLElement): Layout {
   const capacity = height > visible + 1 ? Math.max(0, Math.floor((visible - 32) / step)) : 0;
   const inputs: Input[] = [];
   const unit = Math.min(120, height / Math.max(1, capacity - 1));
+  let end = height;
   if (capacity) {
     const origin = body.getBoundingClientRect().top;
+    const tail = body.querySelector('[data-conversation-rows]')?.lastElementChild;
+    const lastRow = tail?.classList.contains('conversation-metrics') ? tail.previousElementSibling : tail;
+    if (lastRow) end = lastRow.getBoundingClientRect().bottom - origin;
     for (const row of body.querySelectorAll<HTMLElement>('[data-overview-input]')) {
-      const top = row.getBoundingClientRect().top - origin;
+      const bounds = row.getBoundingClientRect();
+      const top = bounds.top - origin, bottom = bounds.bottom - origin;
       const previous = inputs.at(-1);
       const tick = previous
-        ? previous.tick + Math.max(3, Math.round((top - previous.top) / unit))
+        ? previous.tick + Math.max(3, Math.round((top - previous.bottom) / unit))
         : Math.round(top / unit);
-      inputs.push({ row, top, tick });
+      inputs.push({ row, top, bottom, tick });
     }
   }
   const last = inputs.at(-1);
-  const total = last ? last.tick + Math.max(1, Math.round((height - last.top) / unit)) + 1 : 0;
-  return { inputs, total, capacity, offset: (visible - Math.min(capacity, total) * step) / 2 };
+  const total = last ? last.tick + Math.max(0, Math.round((end - last.bottom) / unit)) + 1 : 0;
+  return { inputs, end, total, capacity, offset: (visible - Math.min(capacity, total) * step) / 2 };
 }
 
 function inputAt(inputs: Input[], key: 'top' | 'tick', position: number) {
@@ -40,14 +45,16 @@ function inputAt(inputs: Input[], key: 'top' | 'tick', position: number) {
   return Math.max(0, low - 1);
 }
 
-function readingTick({ inputs, total }: Layout, position: number, height: number) {
+function readingTick({ inputs, total, end }: Layout, position: number) {
   const index = inputAt(inputs, 'top', position);
   const start = inputs[index];
   if (!start) return 0;
   const beforeFirst = position < start.top;
-  const from = beforeFirst ? { top: 0, tick: 0 } : start;
-  const to = beforeFirst ? start : inputs[index + 1] ?? { top: height, tick: total - 1 };
-  return from.tick + Math.round((position - from.top) / Math.max(1, to.top - from.top) * (to.tick - from.tick));
+  if (!beforeFirst && position <= start.bottom) return start.tick;
+  const from = beforeFirst ? { bottom: 0, tick: 0 } : start;
+  const to = beforeFirst ? start : inputs[index + 1] ?? { top: end, tick: total - 1 };
+  const progress = Math.min(1, (position - from.bottom) / Math.max(1, to.top - from.bottom));
+  return from.tick + Math.round(progress * (to.tick - from.tick));
 }
 
 export const ConversationOverview = memo(function ConversationOverview({ viewport, content }: Props) {
@@ -66,8 +73,8 @@ export const ConversationOverview = memo(function ConversationOverview({ viewpor
       const maxTop = Math.max(1, height - node.clientHeight);
       const top = Math.max(0, Math.min(maxTop, node.scrollTop));
       // The reading point moves from the top of the first screen to the bottom of the last.
-      const current = readingTick(measured, top / maxTop * height, height);
-      const selected = inputAt(measured.inputs, 'top', top + 1);
+      const current = readingTick(measured, top / maxTop * height);
+      const selected = inputAt(measured.inputs, 'tick', current);
       setView(old => old?.layout === measured && old.current === current && old.selected === selected
         ? old : { layout: measured, current, selected });
     }

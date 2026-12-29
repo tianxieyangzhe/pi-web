@@ -70,7 +70,7 @@
 | 任务 | 当前入口 |
 | --- | --- |
 | 本地开发与内存观察 | `npm run dev`、`npm run memory` |
-| 源码生产运行 | `npm run build` 后执行 `npm start` |
+| 源码日常运行（OPS-001） | `npm run serve` 先构建再启动，构建失败不启动。切换会话复用预编译路由，源码与依赖未变时可直接 `npm start`。开发热更新仍用 `npm run dev`。 |
 | Linux 服务 | [systemd 指南](../scripts/systemd-guide.md) |
 | 独立发布与桌面包 | [打包与阻塞说明](15-packaging.md#当前发布状态) |
 | 判断文件用途 | [运行数据目录](02-data-model.md#运行数据目录) |

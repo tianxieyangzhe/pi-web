@@ -32,7 +32,7 @@
 - [最近会话](16-project-navigation.md#最近会话)　`RECENT-001`
 - [分区和条目独立展开](16-project-navigation.md#分区和条目独立展开)　`UI-060`
 - [新建与选择](16-project-navigation.md#新建与选择)　`UI-001、UI-043、THEME-001、OPT-001、OPT-005`
-- [项目资料](16-project-navigation.md#项目资料)　`CAT-001、项目 SETTINGS-001/002`
+- [项目资料](16-project-navigation.md#项目资料)　`CAT-001、项目 SETTINGS-001/002、DEL-002` · [新建目录 WSP-020](06-workspace.md)
 - [列表摘要和运行标识](16-project-navigation.md#列表摘要和运行标识)　`SLIST-001/002、UI-054`
 - [排序和归档](16-project-navigation.md#排序和归档)　`OPT-009/010`
 - [MCP 配置与连接](16-project-navigation.md#mcp-配置与连接)　`BASELINE-001`
@@ -47,7 +47,7 @@
 - [批量添加](06-workspace.md#批量添加)　`WSET-003、OPT-012`
 - [主项目与跨项目执行](06-workspace.md#主项目与跨项目执行)　`WSP-002/006/007/008、OPT-002`
 - [导航与同步](06-workspace.md#导航与同步)　`WSP-013、UI-060`
-- [删除与文件](06-workspace.md#删除与文件)　`WSP-015/016、WFILE-001`
+- [删除与文件](06-workspace.md#删除与文件)　`WSP-015/016、WSP-019、WFILE-001`
 - [检查与恢复](06-workspace.md#检查与恢复)　`WSP-017、GAP-006`
 - [无记忆会话与纠正](06-workspace.md#无记忆会话与纠正)　`WSP-018/020`
 

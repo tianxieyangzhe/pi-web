@@ -16,7 +16,7 @@ try {
 const {createWorkspaceService}=require('../src/application/workspace-service.ts');
 const {createWorkspaceApi}=require('../src/shared/protocol/workspace-api.server.ts');
 const project={id:'wp',rootPath:root},workspace={id:'w',projects:[project]};
-const service=createWorkspaceService({repository:{get:id=>id==='w'?workspace:null},runtime:{},directories:{},listFiles:async(_,id,p)=>require('../src/infrastructure/projects/project-files.server.ts').listProjectFilesAt(root,p),openFile:(_,id,p)=>openWorkspaceFile(workspace.projects,id,p),readFile:(_,id,p)=>readWorkspaceFile(workspace.projects,id,p),downloadFile:(_,id,p)=>downloadWorkspaceFile(workspace.projects,id,p)});
+const service=createWorkspaceService({repository:{get:id=>id==='w'?workspace:null},runtime:{},directories:{},listFiles:async(_,id,p)=>require('../src/infrastructure/projects/project-files.server.ts').listProjectFilesAt(root,p),openFile:(_,id,p)=>openWorkspaceFile(workspace.projects,id,p),readFile:(_,id,p,link)=>readWorkspaceFile(workspace.projects,id,p,link),downloadFile:(_,id,p)=>downloadWorkspaceFile(workspace.projects,id,p)});
 const workspaceApi=createWorkspaceApi(service);
 const name='0024oceanbase数据库适配.docx';
 const tables=Array.from({length:7},(_,i)=>`<w:tbl><w:tr><w:tc><w:p><w:r><w:t>表格${i+1}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>&lt;script&gt;alert(1)&lt;/script&gt;</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`).join('');
@@ -29,6 +29,30 @@ test('Project and Workspace downloads return original Word bytes, UTF-8 filename
   assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/wordprocessingml.document/);assert.match(response.headers.get('content-disposition'),/attachment;/);assert.ok(response.headers.get('content-disposition').includes(encodeURIComponent(name)));assert.equal(response.headers.get('content-length'),String(bytes.length));assert.equal(response.headers.get('cache-control'),'no-store, no-transform');assert.equal(response.headers.get('x-content-type-options'),'nosniff');assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
  }
  assert.deepEqual(fs.readFileSync(path.join(root,name)),bytes);
+});
+test('conversation links distinguish files, directories and missing targets in both scopes',async()=>{
+ const directory='存档 资料.md';
+ fs.mkdirSync(path.join(root,directory));
+ for(const workspace of [false,true]){
+  const link=relative=>{
+   const query=new URLSearchParams({target:'link'});
+   if(relative!==null)query.set('path',relative);
+   const base=workspace?'workspaces/w/projects/wp':'projects/p';
+   const request=new Request(`http://localhost/api/${base}/files/content?${query}`);
+   return workspace?workspaceApi(request,['w','projects','wp','files','content']):previewRoute.GET(request,{params:Promise.resolve({projectId:'p'})});
+  };
+  for(const value of ['',directory]){
+   const response=await link(value);
+   assert.equal(response.status,200);
+   assert.equal(response.headers.get('cache-control'),'no-store');
+   assert.deepEqual((await response.json()).data,{type:'directory',path:value});
+  }
+  const file=(await (await link('a.txt')).json()).data;
+  assert.equal(file.type,'file');assert.equal(file.preview.content,'hello\n原文');
+  for(const [relative,status] of [[null,400],['missing',404],['.env',403],['../outside',403],['escape',403]]){
+   assert.equal((await link(relative)).status,status,String(relative));
+  }
+ }
 });
 test('both content APIs expose ordered Word headings, seven tables and code without interpreting embedded HTML',async()=>{
  for(const response of [await projectCall('content',name),await workspaceCall('content',name)]){

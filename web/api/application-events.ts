@@ -5,6 +5,23 @@ const resources = new Map<string, Set<Listener>>();
 const latest = new Map<string, unknown>();
 let source: EventSource | null = null, scheduled: ReturnType<typeof setTimeout> | undefined, connectedKey = '', needsSnapshot = false;
 
+function removeResource(resource:string) {
+  latest.delete(resource);
+  if (!resources.delete(resource)) return;
+  if (!resources.size) document.removeEventListener('visibilitychange',visibilityChanged);
+  scheduleConnection();
+}
+
+const pendingDeletes=new Map<string,Promise<boolean>>();
+export function trackResourceDeletion(base:string,result:Promise<boolean>) {
+  pendingDeletes.set(base,result);
+  const clear=()=>{if(pendingDeletes.get(base)===result)pendingDeletes.delete(base);};
+  void result.then(deleted=>{
+    if(deleted)for(const resource of resources.keys())if(resource.startsWith(`${base}/`))removeResource(resource);
+    clear();
+  },clear);
+}
+
 function visibilityChanged() {
   if (document.hidden) {
     if (scheduled) { clearTimeout(scheduled); scheduled = undefined; }
@@ -30,13 +47,28 @@ function scheduleConnection(refresh = false) {
       if (source !== connection) return;
       try {
         const frame = JSON.parse((message as MessageEvent).data) as {resource:string;data:unknown};
+        if (!resources.has(frame.resource)) return;
         latest.set(frame.resource,frame.data);
         for (const listener of resources.get(frame.resource) ?? []) listener.data(frame.data);
       } catch { for (const listeners of resources.values()) for (const listener of listeners) listener.error('无法解析服务端推送'); }
     });
-    connection.addEventListener('resource_error', message => {
+    connection.addEventListener('resource_removed', message => {
       if (source !== connection) return;
-      try { const frame = JSON.parse((message as MessageEvent).data); latest.delete(frame.resource); for (const listener of resources.get(frame.resource) ?? []) listener.error(frame.error?.message ?? '无法同步资源'); }
+      const {resource}=JSON.parse((message as MessageEvent).data);
+      removeResource(resource);
+    });
+    connection.addEventListener('resource_error', async message => {
+      if (source !== connection) return;
+      try {
+        const frame = JSON.parse((message as MessageEvent).data);
+        const listeners=resources.get(frame.resource);
+        if(!listeners)return;
+        const pending=[...pendingDeletes].find(([base])=>frame.resource.startsWith(`${base}/`));
+        if(pending && await pending[1].catch(()=>false))return;
+        if(source!==connection||resources.get(frame.resource)!==listeners)return;
+        latest.delete(frame.resource);
+        for(const listener of listeners)listener.error(frame.error?.message ?? '无法同步资源');
+      }
       catch { /* Connection errors are reported separately. */ }
     });
     connection.onerror = () => {

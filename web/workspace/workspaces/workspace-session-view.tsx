@@ -13,9 +13,10 @@ import {FileBrowser,FilePreviewPane} from '../files/file-browser';
 import { FileInspectionScope } from '../files/file-inspection-scope';
 import type {FilePreview} from '../../domain/models';
 
-export function WorkspaceSessionView({ renderFilePreview, scrollRevision, onOpenFileLink, workspace, session: initial, onChanged, inspectionOpen: panel, onInspectionChange:setPanel,filesOpen,onFilesChange,changesOpen,onChangesChange }:  {
+export function WorkspaceSessionView({ renderFilePreview, onInitialLoad, scrollRevision, onOpenFileLink, workspace, session: initial, onChanged, inspectionOpen: panel, onInspectionChange:setPanel,filesOpen,onFilesChange,changesOpen,onChangesChange }:  {
   renderFilePreview?:(session:ConversationController)=>import('react').ReactNode;
   scrollRevision?:number;
+  onInitialLoad:(id:string)=>void;
   onOpenFileLink?: (href:string)=>void;
   changesOpen:boolean;
   onChangesChange:(open:boolean)=>void;
@@ -40,6 +41,7 @@ export function WorkspaceSessionView({ renderFilePreview, scrollRevision, onOpen
   useEffect(()=>{if(!filesOpen){setFilePreview(null);setFilesProjectId(initial.defaultProjectId);} },[filesOpen,initial.defaultProjectId]);
   const base = workspaceApi.session(workspace.id, initial.id);
   const tree = useSessionTree(base, () => workspaceApi.messages(workspace.id, initial.id));
+  useEffect(()=>{if(tree.initialLoadSettled)onInitialLoad(initial.id);},[tree.initialLoadSettled,onInitialLoad,initial.id]);
   const identity = useRef(initial.id);
   identity.current = initial.id;
   useEffect(() => { setCurrent(initial); }, [initial]);
@@ -101,7 +103,7 @@ export function WorkspaceSessionView({ renderFilePreview, scrollRevision, onOpen
         {filePreview&&previewProject&&<div className="min-w-0 flex-1"><FilePreviewPane fileBase={`/api/workspaces/${encodeURIComponent(workspace.id)}/projects/${encodeURIComponent(previewProject.id)}/files`} onSetReference={()=>tree.addContextFiles([{projectId:previewProject.id,path:filePreview.preview.path}])} referenceDisabled={tree.operationPending||!controller.ready||tree.running||tree.compacting||stopping||!tree.leaseId} referenced={tree.contextFiles.some(file=>file.projectId===previewProject.id&&file.path===filePreview.preview.path)} key={`${previewProject.id}:${filePreview.preview.path}`} projectName={previewProject.name} rootPath={previewProject.rootPath} preview={filePreview.preview} onClose={()=>setFilePreview(null)} onDownload={()=>workspaceApi.downloadFile(workspace.id,previewProject.id,filePreview.preview.path)} loadPdf={signal=>workspaceApi.readFileBlob(workspace.id,previewProject.id,filePreview.preview.path,signal)}/></div>}
       </div>:<p className="p-4 text-xs text-slate-500">工作区暂无项目。</p>}
     </div></FileInspectionScope></AuxiliaryDialog>}
-    {panel&&<AuxiliaryDialog title="会话检查" onClose={()=>setPanel(false)}><SessionInspection contextBase={base} tree={tree.tree} selected={selected} onSelect={setSelected} onLocate={id=>{setPanel(false);requestAnimationFrame(()=>locateSessionEntry(id));}} settings={<>
+    {panel&&<AuxiliaryDialog title="会话检查" onClose={()=>setPanel(false)}><SessionInspection assistantRevision={tree.assistantRevision} contextBase={base} tree={tree.tree} selected={selected} onSelect={setSelected} onLocate={id=>{setPanel(false);requestAnimationFrame(()=>locateSessionEntry(id));}} settings={<>
       <section><h3 className="mb-2 font-semibold">Session</h3><p>{current.purpose.trim()||'新会话'}</p><p className="mt-1 break-all text-xs text-slate-500">{initial.id} · {tree.connection==='open'?'打开':'关闭'}</p></section>
       <SessionModelSettings revision={tree.modelRevision} blocked={tree.operationPending||tree.running||tree.compacting||stopping||tree.connection!=='open'} runOperation={tree.runOperation} modelApi={modelApi} leaseId={tree.leaseId} onApplied={async()=>{await tree.modelApplied();await onChanged();}}/>
       <NativeContextSection blocked={tree.operationPending||tree.running||tree.compacting||stopping||!tree.ready} runOperation={tree.runOperation} eventRevision={tree.contextRevision} projectId={`workspace:${workspace.id}`} sessionId={initial.id} running={tree.running} onBusy={tree.setCompacting} onRestore={async()=>{if(await perform('restore'))tree.retryOpen();}} contextApi={contextApi}/>

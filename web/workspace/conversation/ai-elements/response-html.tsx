@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from 'react';
 import { parseFragment, serializeOuter, type DefaultTreeAdapterTypes as Html } from 'parse5';
 import { ResponseImage } from './response-image';
+import { isLocalFileLink } from '../file-link';
 
 const inline = new Set('a abbr b bdi bdo br cite code data del dfn em i img ins kbd mark q rp rt ruby s samp small span strong sub sup time u var wbr'.split(' '));
 const blocks = new Set('address article aside blockquote caption col colgroup dd details div dl dt figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup hr li main nav ol p pre section summary table tbody td tfoot th thead tr ul'.split(' '));
@@ -73,7 +74,7 @@ export function renderHtml(element: Html.Element, options: {
     });
     if (tag === 'a') {
       const href = attr('href')?.trim();
-      if (linked || !href || !options.safeHref(href)) return children;
+      if (linked || !href || !options.safeHref(href) || isLocalFileLink(href)) return children;
       const external = /^https?:\/\//i.test(href);
       return createElement('a', { ...props, href, target: external ? '_blank' : undefined, rel: external ? 'noreferrer noopener' : undefined }, children);
     }

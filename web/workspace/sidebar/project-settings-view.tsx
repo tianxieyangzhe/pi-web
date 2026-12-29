@@ -24,7 +24,7 @@ export function ProjectSettingsView({project,onClose,onSave,onDelete}:{project:P
   pending.current=true;setBusy(true);setError('');
   try{await onSave(body);}catch(cause){if(mounted.current)setError(cause instanceof Error?cause.message:'无法保存项目');}finally{pending.current=false;if(mounted.current)setBusy(false);}
  }
- async function remove(){if(!project||!onDelete||pending.current||!window.confirm(`删除项目“${project.name}”？仍被会话或其他记录引用时无法删除。磁盘文件会保留。${promptSettings.hasUnsavedDrafts?'未保存的助手内容将随离开页面丢弃。':''}`))return;pending.current=true;setBusy(true);setError('');try{await onDelete(project.id);}catch(cause){if(mounted.current)setError(cause instanceof Error?cause.message:'无法删除项目');}finally{pending.current=false;if(mounted.current)setBusy(false);}}
+ async function remove(){if(!project||!onDelete||pending.current||!window.confirm(`删除项目“${project.name}”？将一并删除所属会话（含访客）、专属助手和相关授权记录。保留磁盘文件及 Pi 历史。${promptSettings.hasUnsavedDrafts?'未保存的助手内容将随离开页面丢弃。':''}`))return;pending.current=true;setBusy(true);setError('');try{await onDelete(project.id);}catch(cause){if(mounted.current)setError(cause instanceof Error?cause.message:'无法删除项目');}finally{pending.current=false;if(mounted.current)setBusy(false);}}
  const close=()=>{if(promptSettings.confirmLeave(project?!unchanged:!!(name||description||rootPath)))onClose();};
  const form=<form onSubmit={event=>{event.preventDefault();void save();}}><fieldset disabled={busy} className="m-0 min-w-0 space-y-6 border-0 p-0">
   <div className="flex flex-wrap items-end gap-4"><label className={`${settingsLabel} min-w-48 flex-1`}>项目名称<input className={`${settingsInput} mt-2`} value={name} maxLength={120} onChange={event=>setName(event.target.value)}/></label></div>

@@ -330,7 +330,7 @@ Windows 桌面版还可能创建 [`.data/webview2/`](15-packaging.md#3-桌面入
 - 要求至少一个成员项目；Session创建时确定主项目。
 - 配置在工作区没有运行、压缩时条件更新。
 - 已有会话的默认项目不得移除或改目录。
-- Workspace 本身首期不提供物理删除或归档。
+- 工作区按 WSP-019 删除所属数据库记录，不提供工作区归档。
 - 会话允许用户显式删除，见 WSP-015。
 
 ### Session
@@ -591,7 +591,7 @@ Windows 桌面版还可能创建 [`.data/webview2/`](15-packaging.md#3-桌面入
 
 - agents的范围外键使用ON DELETE RESTRICT。
 - agent_project_contents.agent_id可ON DELETE CASCADE，工作区成员关系使用RESTRICT，由应用在成员变更事务内显式清理。
-- 删除项目、工作区前须查询所属助手，未先删除或显式处理时409，不留下孤立助手。
+- DEL-002、WSP-019 以资源 ID 为唯一删除范围。BEGIN IMMEDIATE 内复核资源 ETag、所属会话运行许可和访客授权，按 project_id 或 workspace_id 删除对应 guest_sessions、sessions 或 workspace_sessions，再删除对应 scope 的 agents（agent_project_contents 由外键级联），工作区再删 workspace_projects，最后删 projects 或 workspaces 单行。保留 RESTRICT 和内置助手保护，任何失败全部回滚。不按 root_path 联删，不写其他资源、通用助手或磁盘文件，不改表结构。
 - 全范围助手的范围可随成员集合变化，原生Session cwd不可随之变化。
 
 **必须建立**
@@ -743,11 +743,11 @@ users.name ── 派生 <运行目录>/users/<name>
 - 资源引用存在性、JSON集合类型和唯一分配由application事务保证，不宣称JSON列具备普通外键能力。
 - 资源删除时先按11 §8.5核验受影响访客离线并建立变更门禁，再在同一SQL事务清理所有users对应数组、递增受影响revision、更新updated_at及删除业务行。
 - 任何失败整体回滚，不留下悬空ID。
-- 独立Project删除在原BEGIN IMMEDIATE事务内完成上述核验与清理，保留既有If-Match和引用拒绝顺序。
+- 独立项目和工作区删除均在同一事务内核验 If-Match 并清理对应授权。
 - 没有users或users结构不兼容时关闭模式走原项目删除，不新增用户Schema前置条件，不改写不可识别用户表。
 - Workspace成员、默认项目、资源启停或根路径变动同样先核验受影响访客离线，再提交并使其revision失效、updated_at更新。
 - 新增／更换根须重新满足§3.4受保护位置规则。
-- 既有03／06不允许的删除或修改（例如已被Session引用）仍拒绝，本文不新增Workspace物理删除能力。
+- 资源整体删除遵循 DEL-002 和 WSP-019。已有会话引用时的根路径修改限制保持不变。
 - 项目／工作区本身不保存user_id副本。
 
 ### 3.5 GuestSession：独立访客会话（USER-031）
@@ -777,7 +777,7 @@ users.name ── 派生 <运行目录>/users/<name>
 - 创建时间仅按OPT-009显式排序调整，保留禁止UPDATE的SQL触发器并在短事务同ID重插提交。
 - nativeRef只允许NULL首次绑定，已结束历史不可改写。
 - 源项目及默认成员目录被任何访客会话引用后禁止更改。
-- 外键RESTRICT保留历史，不自动级联删除用户／资源／Pi文件。
+- 外键 RESTRICT 不变。明确删除资源时同事务移除所属访客会话，保留用户和 Pi 文件。
 - 访客可以按下文删除本人会话。
 
 **历史映射**

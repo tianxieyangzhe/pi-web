@@ -1,5 +1,5 @@
 import { imageToolWaiting, isImageTool, readSessionImageLabel, sessionImageUrl, type ActiveImage, type ImageToolDetails } from '../../../../src/domain/conversation-images';
-import { ConversationImages, ImageResultStatus, ImageToolProjection } from '../conversation-images';
+import { AttachmentPreviews, ImageResultStatus, ImageToolProjection } from '../conversation-images';
 import { memo, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Bot, LoaderCircle } from "lucide-react";
 import type { SessionTree } from "../../../domain/models";
@@ -86,7 +86,7 @@ function emptyAssistant(message:Record<string,unknown>) {
   return message.role==='assistant'&&message.errorMessage==null&&contentBlocks(message.content).every(block=>block.type==='text'&&typeof block.text==='string'&&!block.text.trim());
 }
 function AttachmentThumbnail({ src, name }: { src: string; name: string }) {
-  const images = useContext(ConversationImages);
+  const images = useContext(AttachmentPreviews);
   const thumbnail = <img src={src} alt={name} loading="lazy" decoding="async" className="size-16 rounded-md object-cover" />;
   if (!images) return thumbnail;
   return <Button variant="ghost" size="row" type="button" className="w-fit! p-0!"
@@ -94,7 +94,7 @@ function AttachmentThumbnail({ src, name }: { src: string; name: string }) {
 }
 
 function ReferenceThumbnails({ content }: { content: unknown }) {
-  const images = useContext(ConversationImages);
+  const images = useContext(AttachmentPreviews);
   const thumbnails = contentBlocks(content).flatMap((block, index) => {
     if (block.type === 'image' && typeof block.data === 'string' && typeof block.mimeType === 'string'
       && ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(block.mimeType)) {
@@ -174,9 +174,9 @@ function splitAssistantTools(message:Record<string,unknown>|null|undefined):{mes
     message:{...message,content:blocks.filter(block=>block.type==='toolCall'||block.type==='thinking'),errorMessage:undefined},
   };
 }
-function ReferenceEntry({ entry }: { entry: SessionTree["entries"][number]["entry"] }) {
+const ReferenceEntry = memo(function ReferenceEntry({ entry }: { entry: SessionTree["entries"][number]["entry"] }) {
   return <div data-entry-id={entry.id}><ReferenceThumbnails content={entry.content} /><Disclosure title="本轮附件"><MessageContent message={{content:entry.content}} /><Disclosure title="完整原生节点"><Raw value={entry} /></Disclosure></Disclosure></div>;
-}
+});
 function WaitingIndicator({running,metrics,tokenUsage,latestRunUsage}:{running:boolean;metrics?:SessionRunMetrics|null;tokenUsage?:SessionTokenUsage;latestRunUsage?:SessionTokenUsage|null}) {
   const [seconds,setSeconds]=useState<number|null>(null);
   useEffect(()=>{
@@ -420,8 +420,9 @@ const ConversationContent = memo(function ConversationContent({ tree, temporary,
   // Call IDs identify tool activity, not a unique group in the complete tree.
   const toolGroupOccurrences=new Map<string,number>();
 
-  return <section className="flex min-w-0 flex-col gap-2" aria-label="Pi Session Tree 对话流">
-    {groups.map(group=>{
+  return <section data-conversation-rows="" className="flex min-w-0 flex-col gap-2" aria-label="Pi Session Tree 对话流">
+    {/* Keep row keys at one level when an attachment moves into its user message. */}
+    {groups.flatMap(group=>{
       if(group.calls.size===0)return group.rows.map(row=><div className="min-w-0" data-overview-input={row.input} style={{contentVisibility:'auto',containIntrinsicSize:'auto 80px'}} key={row.key}>{row.content}{row.image}</div>);
       const firstCall=group.calls.keys().next().value!;
       const occurrence=toolGroupOccurrences.get(firstCall)??0;

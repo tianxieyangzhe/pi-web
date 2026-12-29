@@ -29,6 +29,7 @@ function createServices() {
     mcps: mcpRepository,
     agents: agentRepository,
     normalizeProjectRoot,
+    deletion:{assertIdle(id){execution.deletion.assertIdle(id);},forgetDeleted(id){execution.deletion.forgetDeleted(id);}},
     assertProjectMutable(id){for(const session of sessionRepository.listForProject(id)){if(execution.hasLease(session.id)||sessionLocks.has(session.id)||['starting','running','interrupting'].includes(session.state))throw new DomainError('SESSION_BUSY','项目仍有打开或活动操作',409,true);}}
   });
   const execution = createSessionExecutionService({assistants,openHistory:sessionOpenHistory,
@@ -68,6 +69,7 @@ Object.assign(currentServices.catalog, createCatalogService({
   mcps: mcpRepository,
   agents: agentRepository,
   normalizeProjectRoot,
+  deletion:currentServices.execution.deletion,
   assertProjectMutable(id){for(const session of sessionRepository.listForProject(id)){if(currentServices.execution.hasLease(session.id)||sessionLocks.has(session.id)||['starting','running','interrupting'].includes(session.state))throw new DomainError('SESSION_BUSY','项目仍有打开或活动操作',409,true);}}
 }));
 export const services = guardUserService(currentServices);

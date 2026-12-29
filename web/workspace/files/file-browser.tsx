@@ -76,7 +76,7 @@ export function FileBrowser({ projectId, projectName, rootPath, onOpenFile, onDe
       setError("");const preview=await (fileApi?fileApi.read(entry.path):api.readFile(projectId, entry.path));
       if(version===openVersion.current)onOpenFile(preview);
     } catch (cause) {
-      if(version===openVersion.current)onOpenFile({path:entry.path,content:"",size:null,format:"binary",notice:cause instanceof Error?cause.message:"无法读取文件"});
+      if(version===openVersion.current)setError(cause instanceof Error?cause.message:"无法读取文件");
     }
   }
 

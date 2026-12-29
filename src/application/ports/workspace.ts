@@ -3,6 +3,7 @@ import type { JsonObject } from "@/domain/models";
 export interface WorkspaceRepository {
   available(): boolean;
   list(): WorkspaceRecord[];
+  delete(id:string,expected:string,check:(ids:string[])=>void):void;
   get(id: string): WorkspaceRecord | null;
   save(id: string | null, input: WorkspaceConfiguration, credential: string): WorkspaceRecord;
   sessions(workspaceId: string): WorkspaceSession[];
@@ -15,6 +16,7 @@ export interface WorkspaceRepository {
 }
 export type DirectoryListing = { path: string; parent: string | null; directories: Array<{ name: string; path: string }> };
 export interface WorkspaceDirectories {
+  create(parent:string,name:string):Promise<{path:string}>;
   normalize(path: string): Promise<string>;
   list(path?: string): Promise<DirectoryListing>;
 }

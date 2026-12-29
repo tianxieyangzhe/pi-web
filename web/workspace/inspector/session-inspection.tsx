@@ -122,7 +122,7 @@ export function SessionTreeNavigator({tree,onLocate,onSelect,selected}:{tree:Ses
     </div>
   </nav>;
 }
-export function SessionInspection({tree,settings,onLocate,selected,onSelect,contextBase}:{contextBase:string|null;tree:SessionTree;settings:import('react').ReactNode;onLocate:(id:string)=>void;selected:string|null;onSelect:(id:string)=>void}) {
+export function SessionInspection({tree,settings,onLocate,selected,onSelect,contextBase,assistantRevision}:{assistantRevision:number;contextBase:string|null;tree:SessionTree;settings:import('react').ReactNode;onLocate:(id:string)=>void;selected:string|null;onSelect:(id:string)=>void}) {
   const controlsRef = useContext(InspectionControlsRef);
   const canConfigureTools = useIdentity()?.permissions.canConfigureTools === true;
   const labels = { tree: '会话树', context: '当前上下文', settings: 'Session 设置', tools: '工具', search: '联网搜索' };
@@ -149,7 +149,7 @@ export function SessionInspection({tree,settings,onLocate,selected,onSelect,cont
     <div className="relative grid min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden">
       {(tab === 'tools' || tab === 'search') && <div key={tab} ref={controlsRef} data-control={tab} role="tabpanel"
         id={`${id}-${tab}-panel`} aria-labelledby={`${id}-${tab}-tab`} tabIndex={0} className="absolute inset-0 overflow-auto p-5" />}
-      <div role="tabpanel" id={`${id}-settings-panel`} aria-labelledby={`${id}-settings-tab`} tabIndex={tab==='settings'?0:-1} aria-hidden={tab!=='settings'} inert={tab!=='settings'} className={`min-h-0 overflow-auto ${tab==='settings'?'visible':'invisible'}`}><div className="space-y-5 p-5 text-sm">{settings}</div></div>{tab==='context'&&<div role="tabpanel" id={`${id}-context-panel`} aria-labelledby={`${id}-context-tab`} tabIndex={0} className="absolute inset-0 overflow-auto">{contextBase?<SessionContextContent key={contextBase} base={contextBase}/>:<p className="p-4 text-xs text-slate-500">请先选择会话。</p>}</div>}{tab==='tree'&&<div role="tabpanel" id={`${id}-tree-panel`} aria-labelledby={`${id}-tree-tab`} tabIndex={0} className="absolute inset-0 overflow-hidden"><SessionTreeNavigator tree={tree} onLocate={onLocate} selected={selected} onSelect={onSelect}/></div>}</div></div>;
+      <div role="tabpanel" id={`${id}-settings-panel`} aria-labelledby={`${id}-settings-tab`} tabIndex={tab==='settings'?0:-1} aria-hidden={tab!=='settings'} inert={tab!=='settings'} className={`min-h-0 overflow-auto ${tab==='settings'?'visible':'invisible'}`}><div className="space-y-5 p-5 text-sm">{settings}</div></div>{tab==='context'&&<div role="tabpanel" id={`${id}-context-panel`} aria-labelledby={`${id}-context-tab`} tabIndex={0} className="absolute inset-0 overflow-auto">{contextBase?<SessionContextContent key={contextBase} base={contextBase} assistantRevision={assistantRevision}/>:<p className="p-4 text-xs text-slate-500">请先选择会话。</p>}</div>}{tab==='tree'&&<div role="tabpanel" id={`${id}-tree-panel`} aria-labelledby={`${id}-tree-tab`} tabIndex={0} className="absolute inset-0 overflow-hidden"><SessionTreeNavigator tree={tree} onLocate={onLocate} selected={selected} onSelect={onSelect}/></div>}</div></div>;
 }
 export function locateSessionEntry(id:string) {
   const findTarget=()=>[...document.querySelectorAll<HTMLElement>('[data-entry-id]')].find(element=>element.dataset.entryId===id);

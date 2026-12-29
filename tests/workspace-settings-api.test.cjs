@@ -3,6 +3,31 @@ const {fixture}=require('./workspace-fixture.cjs');
 const {workspaceApi}=require('../web/api/workspace-client.ts');
 const {createWorkspaceApi}=require('./support/controlled-workspace-api.cjs');
 
+test('directory picker creates one child without modifying project or workspace records',async t=>{
+ const f=fixture();t.after(()=>f.close());
+ const fs=require('node:fs'),path=require('node:path');
+ const handler=createWorkspaceApi(f.service);
+ const post=body=>handler(new Request('http://localhost/api/workspaces/directories',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),['directories']);
+ const browse=dir=>handler(new Request('http://localhost/api/workspaces/directories?path='+encodeURIComponent(dir)),['directories']);
+ const parent=(await (await browse(f.a)).json()).data.path;
+ const name='项目 甲',child=path.join(parent,name);
+ const result=await post({parent,name});
+ assert.equal(result.status,201);assert.deepEqual((await result.json()).data,{path:child});
+ assert.ok(fs.statSync(child).isDirectory());
+ const list=await browse(parent);
+ assert.deepEqual((await list.json()).data.directories,[{name,path:child}]);
+ fs.writeFileSync(path.join(f.a,'file'),'keep');
+ for(const value of [name,'file'])assert.equal((await post({parent,name:value})).status,409);
+ assert.equal(fs.readFileSync(path.join(f.a,'file'),'utf8'),'keep');
+ for(const value of ['', ' ','.','..','../outside','a/b','a\\b','a\0b',null])assert.equal((await post({parent:f.a,name:value})).status,400);
+ assert.equal((await post({parent:'relative',name})).status,400);
+ assert.equal((await post({parent:f.a,name,recursive:true})).status,400);
+ assert.equal((await post({parent:path.join(f.a,'missing'),name})).status,422);
+ assert.deepEqual(fs.readdirSync(f.a).sort(),['file',name].sort());
+ assert.equal(f.db.prepare('SELECT count(*) AS n FROM projects').get().n,0);
+ assert.deepEqual(f.repository.list(),[]);
+});
+
 test('settings save projects read from DTO using only writable fields and preserves identities through HTTP',async()=>{
  const f=fixture(),originalFetch=global.fetch,requests=[];
  try{

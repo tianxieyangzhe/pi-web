@@ -17,7 +17,7 @@ function warmProjectRoutes(sessionsByProject: Record<string, Session[]>) {
   }
 }
 
-export function useProjectSessionNavigation(restoredProjectId?: string, visible = true) {
+export function useProjectSessionNavigation(restoredProjectId?: string, visible = true, projects?: readonly {id:string}[]) {
   const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     if (restoredProjectId) setExpandedProjectIds(current => new Set(current).add(restoredProjectId));
@@ -87,7 +87,7 @@ export function useProjectSessionNavigation(restoredProjectId?: string, visible 
     });
   }, []);
 
-  const expandedKey=visible ? JSON.stringify([...expandedProjectIds].sort()) : '[]';
+  const expandedKey=visible ? JSON.stringify([...expandedProjectIds].filter(id=>!projects||projects.some(item=>item.id===id)).sort()) : '[]';
   useEffect(()=>{
     const releases=(JSON.parse(expandedKey) as string[]).map(id=>subscribeApplicationResource<Session[]>(`/api/projects/${id}/sessions`,sessions=>updateProjectSessions(id,sessions),message=>{setLoadingProjectIds(current=>{const next=new Set(current);next.delete(id);return next;});setErrorsByProject(current=>({...current,[id]:message}));}));
     return ()=>{for(const release of releases)release();};

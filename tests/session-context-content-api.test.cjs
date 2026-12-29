@@ -37,7 +37,10 @@ async function setup(mode){
   const nativeContext=require('../src/application/native-context-service.ts').createNativeContextService({sessions,projects,runtime,assertWritable(){throw Error('read must not request write access');}});
   const projectSessions=require('../src/application/project-session-service.ts').createProjectSessionService({sessions,projects});
   services={nativeContext,projectSessions};
-  const service=require('../src/application/workspace-service.ts').createWorkspaceService({repository:f.repository,directories:require('../src/infrastructure/workspaces/directories.server.ts').workspaceDirectories,runtime});
+  const agents=require('../src/infrastructure/database/agent-repository.ts').createAgentRepository(f.db);
+  const store=require('../src/infrastructure/database/session-assistant-repository.ts').createSessionAssistantStore(f.db);
+  const assistants=require('../src/application/session-assistant-service.ts').createSessionAssistantAccess(store,id=>agents.get(id));
+  const service=require('../src/application/workspace-service.ts').createWorkspaceService({assistants,repository:f.repository,directories:require('../src/infrastructure/workspaces/directories.server.ts').workspaceDirectories,runtime});
   const route=mode==='project'?require('../src/app/api/projects/[projectId]/sessions/[sessionId]/context/content/route.ts').GET:require('../src/shared/protocol/workspace-api.server.ts').createWorkspaceApi(service);
   const owner=mode==='project'?p.id:w.id;
   async function call(targetOwner=owner,targetSession=s.id){
@@ -45,10 +48,28 @@ async function setup(mode){
    const response=mode==='project'?await route(request,{params:Promise.resolve({projectId:targetOwner,sessionId:targetSession})}):await route(request,[targetOwner,'sessions',targetSession,'context','content']);
    return {status:response.status,cache:response.headers.get('cache-control'),...await response.json()};
   }
-  return {...f,runtime,manager,s,ref,owner,call,input,async open(){handle=await runtime.restore(input);return handle;},async cleanup(){identity={user:{id:'admin',name:'admin'}};if(handle)await runtime.close(handle);f.close();}};
+  return {...f,service,runtime,manager,s,ref,owner,call,input,async open(){handle=await runtime.restore(input);return handle;},async cleanup(){identity={user:{id:'admin',name:'admin'}};if(handle)await runtime.close(handle);f.close();}};
  }catch(error){if(handle)await runtime.close(handle);f?.close();throw error;}
  finally{Module._load=original;}
 }
+test('workspace assistant selection immediately updates context content without sending a message',async()=>{
+ const f=await setup('workspace');
+ const {service,owner,s}=f;
+ try{
+  const {leaseId}=await service.open(owner,s.id);
+  const before=(await f.call()).data;
+  assert.match(before.systemPrompt,/<workspace /);
+  const selection=service.assistant(owner,s.id);
+  const plain=await service.changeAssistant(owner,s.id,{assistantId:'agent_plain'},selection.writeETag,leaseId);
+  const after=(await f.call()).data;
+  assert.equal(after.systemPrompt,'');
+  assert.deepEqual(after.messages,before.messages);
+  await assert.rejects(service.changeAssistant(owner,s.id,{assistantId:'agent_default'},selection.writeETag,leaseId),{code:'WRITE_CONFLICT'});
+  assert.equal((await f.call()).data.systemPrompt,'');
+  await service.changeAssistant(owner,s.id,{assistantId:'agent_default'},plain.writeETag,leaseId);
+  assert.equal((await f.call()).data.systemPrompt,before.systemPrompt);
+ }finally{await service.end(owner,s.id);await f.cleanup();}
+});
 for(const mode of ['project','workspace']){
  test(`${mode} context content HTTP validates identity, ownership and live availability without restoring`,{timeout:10000},async()=>{
   const f=await setup(mode);
