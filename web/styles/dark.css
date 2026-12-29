@@ -27,69 +27,99 @@
 /* Theme tokens also reach native dialogs and popovers outside the workspace shell. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #101620;
-  --paper: #171e29;
-  --raised: #202a38;
-  --line: #334054;
-  --ink: #e0e8f4;
-  --muted: #a4b3c7;
-  --accent: #8dbaff;
-  --accent-deep: #a6ccff;
-  --accent-soft: #223755;
-  --primary-fill: #087956;
-  --primary-hover: #096848;
-  --code-paper: #111822;
-  --overview-current: #f8fafc;
-  --overview-tick: #596779;
+  --canvas: #17171a;
+  --sidebar-paper: #121214;
+  --paper: #1a1a1e;
+  --raised: #242429;
+  --composer: var(--raised);
+  --code-paper: #151519;
+  --sweep: #393a47;
+  --line: #323237;
+  --ink: #dedee3;
+  --muted: #a6a6b0;
+  --accent: #81baff;
+  --accent-deep: #a2caff;
+  --accent-soft: #202134;
+  --focus: #818bea;
+  --bubble: #272b42;
+  --selection: #39447a;
+  --overview-current: #dedee3;
+  --overview-tick: #484952;
+  --overview-input: #929cff;
+  --scroll-track: rgb(183 188 220 / 12%);
+  --scroll-thumb: #8189a9;
+  --scroll-hover: #9ba4ca;
+  --scroll-active: #b5bfe5;
+  --color-slate-100: #2c2c30;
+  --color-slate-300: #51515b;
+  --color-slate-400: #9d9da8;
+  --color-slate-600: #babac4;
+  --color-slate-700: #ceced7;
+  --color-emerald-50: #2c2c30;
+  --color-emerald-100: #343540;
+  --color-emerald-200: #393a45;
+  --color-emerald-300: #666eb2;
+  --color-emerald-600: #919bf7;
+  --color-emerald-700: #a4adff;
+  --color-emerald-800: #eeeef3;
+  --color-emerald-900: #dedfff;
+  --success: #64bf91;
+  --color-amber-50: #3c3022;
+  --color-amber-100: #483821;
+  --color-amber-200: #755834;
+  --color-amber-700: #dfb575;
+  --color-amber-800: #e6c490;
+  --color-red-50: #422b24;
+  --color-red-200: #694038;
+  --color-red-300: #93594b;
+  --color-red-700: #e6a08b;
+  --color-red-800: #efb3a0;
   color: var(--ink);
   background: var(--canvas);
-  accent-color: #43c99a;
-
-  /* Shared utility colors for controls, forms and status messages. */
+  accent-color: var(--color-emerald-600);
   --color-white: var(--paper);
   --color-slate-50: var(--raised);
-  --color-slate-100: #273345;
   --color-slate-200: var(--line);
-  --color-slate-300: #51617a;
-  --color-slate-400: #94a5bd;
   --color-slate-500: var(--muted);
-  --color-slate-600: #bcc9dc;
-  --color-slate-700: #ced9e9;
+  --color-slate-900: #101014;
   --color-slate-800: var(--ink);
   --color-zinc-200: var(--line);
   --color-zinc-400: var(--color-slate-400);
   --color-zinc-500: var(--muted);
   --color-zinc-600: var(--color-slate-600);
   --color-zinc-800: var(--ink);
-  --color-emerald-50: #15382f;
-  --color-emerald-100: #1a473b;
-  --color-emerald-200: #29624f;
-  --color-emerald-300: #40896f;
-  --color-emerald-600: #43c99a;
-  --color-emerald-700: #61dbaf;
-  --color-emerald-800: #8be8c6;
-  --color-emerald-900: #b0f3d9;
-  --color-amber-50: #352b1d;
-  --color-amber-100: #48371e;
-  --color-amber-200: #77592b;
-  --color-amber-700: #f8c66a;
-  --color-amber-800: #ffda92;
-  --color-red-50: #3b222b;
-  --color-red-200: #673340;
-  --color-red-300: #954558;
-  --color-red-700: #ff9eab;
-  --color-red-800: #ffb6be;
-  --color-sky-700: #7dd3fc;
+  --color-emerald-400: var(--color-emerald-300);
+  --color-red-600: var(--color-red-700);
+  --color-sky-700: var(--accent);
   --color-blue-700: var(--accent);
 }
 
-:root[data-theme="dark"] ::selection { color: #fff; background: #305a8d; }
-:root[data-theme="dark"] :is(input, textarea, select, summary):focus-visible { outline-color: #6698e380; }
-:root[data-theme="dark"] :is(.sidebar, .sidebar__actions, .sidebar__footer, .project-sessions,
+:root[data-theme="dark"] {
+  & ::selection { color: var(--ink); background: var(--selection); }
+  & :is(input, textarea, select, summary):focus-visible { outline: 2px solid var(--focus); }
+  & .conversation-surface {
+    --conversation-paper: var(--paper);
+    --conversation-ink: var(--ink);
+    --conversation-rule: var(--line);
+    --conversation-tint: var(--raised);
+    --conversation-user-background: var(--color-emerald-100);
+  }
+  & .conversation-dock, & .conversation-prose .response-table { background: var(--paper); }
+  & .conversation-user-body { background: var(--bubble); }
+  & .prompt-input { background: var(--composer); border-color: var(--line); box-shadow: 0 5px 18px rgb(0 0 0 / 8%); }
+  & .prompt-input:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 15%, transparent); }
+  & .conversation-image-placeholder { background-color: var(--raised); }
+  & .conversation-image-placeholder[data-waiting] { background-image: linear-gradient(120deg, transparent 20%, var(--raised) 36%, var(--sweep) 49%, var(--raised) 63%, transparent 80%); }
+  & :is(.session-inspector, .pi-context-section) progress { accent-color: var(--color-emerald-600); }
+  & .role-list-dialog__status--active { border-color:#295343!important;color:var(--success)!important;background:#192e26!important; }
+  & :is(.role-list-dialog__status--disabled,.role-list-dialog__status--legacy) { border-color:var(--line)!important;color:var(--muted)!important;background:var(--raised)!important; }
+  & .role-list-dialog__status--archived { border-color:var(--color-amber-200)!important;color:var(--color-amber-800)!important;background:var(--color-amber-50)!important; }
+}
+:root[data-theme="dark"] :is(.sidebar, .sidebar__actions, .sidebar__footer, .project-sessions, .role-list-dialog__row,
   .surface, .context-panel__header, .session-inspector__section, .file-preview-column__header,
   .file-preview-column__path, .file-panel__toolbar, .changes, .content-panel article, .check-list,
   .file-panel > header, .file-preview > header, .prompt-input__footer) { border-color: var(--line); }
-:root[data-theme="dark"] .sidebar { background: #131b27; color: var(--ink); }
+:root[data-theme="dark"] .sidebar { background: var(--sidebar-paper); color: var(--ink); }
 :root[data-theme="dark"] :is(.sidebar__label, .project-sessions__message, .main-toolbar,
   .conversation-status, .conversation-metrics, .prompt-input__footer, .empty-state p, .surface__header p,
   .session-inspector__row, .session-inspector__note, .session-inspector__empty, .session-inspector__hint,
@@ -97,33 +127,21 @@
   .changes, .changes div, .modal__description, .project-session-create__empty p,
   .reference-picker__projects small, .role-list-dialog header small, .role-list-dialog__toolbar,
   .role-list-dialog__identity p, .role-list-dialog__empty p, .role-list-dialog__notice) { color: var(--muted); }
-:root[data-theme="dark"] :is(.navigation-running-count, .text-action) { color: var(--accent); }
+:root[data-theme="dark"] .text-action { color: var(--accent); }
+:root[data-theme="dark"] :is(.navigation-running-count, .project-session-link .spin) { color: var(--success); }
+:root[data-theme="dark"] :is(.conversation-header h1, .conversation-prose strong, .conversation-prose h2) { color: #efeff2; }
+:root[data-theme="dark"] .project-session-link__dot { background: var(--color-slate-400); }
 :root[data-theme="dark"] :is(.project-session-link__dot--running, .project-session-link__dot--starting) {
-  background: var(--color-emerald-600); box-shadow: 0 0 0 3px #43c99a20;
+  background: var(--success); box-shadow: 0 0 0 3px rgb(100 191 145 / 12%);
 }
 
-:root[data-theme="dark"] .conversation-surface {
-  --conversation-paper: var(--paper);
-  --conversation-ink: var(--ink);
-  --conversation-rule: var(--line);
-  --conversation-tint: var(--raised);
-  --conversation-user-background: #21493c;
-}
-:root[data-theme="dark"] .conversation-dock { background: var(--paper); }
-:root[data-theme="dark"] .conversation-user-body { background: #194438; color: #dcf8ed; }
-:root[data-theme="dark"] .prompt-input { background: var(--raised); border-color: #40506a; }
-:root[data-theme="dark"] .prompt-input:focus-within { border-color: #709fe6; box-shadow: 0 0 0 4px #538aff22; }
 :root[data-theme="dark"] .markdown-response a { color: var(--accent); }
 :root[data-theme="dark"] .markdown-response :is(hr, th, td) { border-color: var(--line); }
-:root[data-theme="dark"] .markdown-response blockquote { color: var(--muted); border-left-color: #55759f; }
+:root[data-theme="dark"] .markdown-response blockquote { color: var(--muted); border-left-color: var(--focus); }
 :root[data-theme="dark"] .markdown-response th { background: var(--raised); color: var(--ink); }
 :root[data-theme="dark"] .markdown-response pre { color: var(--ink); }
-:root[data-theme="dark"] .markdown-response :is(.response-table, .response-code-block, :not(pre) > code) {
+:root[data-theme="dark"] .markdown-response :is(.response-code-block, :not(pre) > code) {
   background: var(--code-paper); border-color: var(--line); color: var(--ink);
-}
-:root[data-theme="dark"] .conversation-image-placeholder { background-color: var(--raised); }
-:root[data-theme="dark"] .conversation-image-placeholder[data-waiting] {
-  background-image: linear-gradient(120deg, transparent 20%, #26374f 36%, #3f5470 49%, #26374f 63%, transparent 80%);
 }
 
 :root[data-theme="dark"] :is(.surface__header, .surface__body, .empty-state, .context-panel, .inspector,
@@ -143,10 +161,6 @@
 :root[data-theme="dark"] :is(.file-preview-column__content, .file-preview pre) { background: var(--code-paper); color: var(--ink); }
 :root[data-theme="dark"] :is(.empty-state svg, .role-list-dialog__icon, .role-list-dialog__empty-icon) { background: var(--accent-soft); color: var(--accent); }
 :root[data-theme="dark"] :is(.reference-picker__dialog p[role=alert], .role-list-dialog__error, .danger-text) { color: var(--color-red-700) !important; }
-:root[data-theme="dark"] {
-  --scroll-track: rgb(159 185 219 / 16%);
-  --scroll-thumb: #77b5ff;
-  --scroll-hover: #a0ceff;
-  --scroll-active: #c2e1ff;
-}
-:root[data-theme="dark"] .modal-backdrop, :root[data-theme="dark"] dialog::backdrop { background: rgb(3 7 15 / 68%); }
+:root[data-theme="dark"] .modal-backdrop, :root[data-theme="dark"] dialog::backdrop { background: rgb(8 8 12 / 65%); }
+:root[data-theme="dark"] :is(.role-list-dialog > header,.role-list-dialog__toolbar) { border-color: var(--line); }
+:root[data-theme="dark"] .role-list-dialog__empty small, :root[data-theme="dark"] .prompt-input textarea::placeholder { color: var(--muted); }

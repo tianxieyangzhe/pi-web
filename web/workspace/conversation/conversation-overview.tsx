@@ -5,7 +5,7 @@ type Props = { viewport: RefObject<HTMLDivElement | null>; content: RefObject<HT
 type Input = { row: HTMLElement; top: number; bottom: number; tick: number };
 type Layout = { inputs: Input[]; end: number; total: number; capacity: number; offset: number };
 const step = 10;
-const inputColor = '#00c853';
+const inputColor = 'var(--overview-input, #00c853)';
 const currentColor = 'var(--overview-current, #171717)';
 
 // Store only user positions. Even a very long reply needs no array of intermediate ticks.

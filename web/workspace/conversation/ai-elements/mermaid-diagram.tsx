@@ -5,7 +5,7 @@ import { useDarkTheme } from '../../../components/theme';
 import { PreviewDialog } from '../../../components/preview-dialog';
 import { CopyCodeButton } from './copy-code-button';
 
-const darkForeground = '#e0e8f4';
+const darkForeground = '#dedee3';
 
 // Mermaid style/classDef can give a node a light fill while its label inherits the dark theme's pale text.
 function readableNodeLabels(svg: string) {
@@ -62,8 +62,8 @@ export function MermaidDiagram({ code }: { code: string }) {
         ? code.replace(/^(\s*[\w-]+\s+)-\.([^\n.]+?)\.->/gm, '$1-. $2 .->')
         : code;
       const svg = renderMermaidSVG(diagram, dark ? {
-        bg: '#171e29', fg: darkForeground, accent: '#61dbaf', line: '#97acc6',
-        surface: '#232f42', border: '#516683', font: 'system-ui',
+        bg: '#1a1a1e', fg: darkForeground, accent: '#a4adff', line: '#a6a6b0',
+        surface: '#242429', border: '#606274', font: 'system-ui',
       } : {
         bg: '#ffffff', fg: '#24354e', accent: '#047857', line: '#64748b',
         surface: '#f0f7ff', border: '#a9bfd9', font: 'system-ui',
