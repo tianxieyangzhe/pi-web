@@ -193,6 +193,10 @@ textarea { font: inherit; }
   box-shadow: 0 0 0 4px rgb(52 120 246 / 9%), 0 8px 24px rgb(30 55 95 / 7%);
 }
 .conversation-user-layout { container-type: inline-size; }
+@media (prefers-reduced-motion: no-preference) {
+  .attachment-thumbnail[data-loaded] { animation: attachment-reveal 160ms ease-out; }
+}
+@keyframes attachment-reveal { from { opacity: 0; } to { opacity: 1; } }
 .conversation-user {
   max-inline-size: min(100%, 44rem);
   padding-inline-start: 8px;

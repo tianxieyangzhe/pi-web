@@ -78,9 +78,26 @@ export function Workspace() {
     reveal.current=false;
     const viewport=canvas.current?.querySelector<HTMLElement>('.conversation-viewport');
     if(!viewport||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-    const animation=viewport.animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'none'}],
-      {duration:190,easing:'cubic-bezier(.22,.7,.25,1)'});
-    return ()=>animation.cancel();
+    // Snapshot delivery precedes lazy Markdown layout and ResizeObserver's bottom alignment.
+    const start=performance.now();
+    let frame=0,stable=0,previous='';
+    let animation:Animation|undefined;
+    viewport.style.opacity='0';
+    const show=()=>{
+      cancelAnimationFrame(frame);
+      viewport.style.removeProperty('opacity');
+      animation=viewport.animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'none'}],
+        {duration:210,easing:'cubic-bezier(.22,.7,.25,1)'});
+    };
+    const settle=()=>{
+      const bounds=`${viewport.scrollHeight}:${viewport.clientHeight}:${viewport.scrollTop}`;
+      stable=bounds===previous?stable+1:0;
+      previous=bounds;
+      if(performance.now()-start>=220||(stable>=2&&!viewport.querySelector('[data-history-placeholder="mounting"]'))){show();return;}
+      frame=requestAnimationFrame(settle);
+    };
+    frame=requestAnimationFrame(settle);
+    return ()=>{cancelAnimationFrame(frame);viewport.style.removeProperty('opacity');animation?.cancel();};
   },[switching]);
   useEffect(()=>()=>{activeFade.current?.skipTransition();transition.current=null;},[]);
   const finishWorkspaceLoad=useCallback((id:string)=>{

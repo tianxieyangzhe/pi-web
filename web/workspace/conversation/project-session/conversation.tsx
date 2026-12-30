@@ -47,7 +47,7 @@ function UserMessage({ children }: { children: ReactNode }) {
     const element = body.current;
     if (!element) return;
     function fitBubble() {
-      if (!element) return;
+      if (!element || element.querySelector('[data-history-placeholder]')) return;
       const { width, height } = element.getBoundingClientRect();
       if (width > 0 && width < height + 12) {
         element.style.minInlineSize = `min(100cqi - 8px, 44rem, ${Math.ceil(height + 12)}px)`;
@@ -87,7 +87,8 @@ function emptyAssistant(message:Record<string,unknown>) {
 }
 function AttachmentThumbnail({ src, name }: { src: string; name: string }) {
   const images = useContext(AttachmentPreviews);
-  const thumbnail = <img src={src} alt={name} loading="lazy" decoding="async" className="size-16 rounded-md object-cover" />;
+  const thumbnail = <img src={src} alt={name} width={64} height={64} loading="lazy" decoding="async"
+    className="attachment-thumbnail size-16 shrink-0 rounded-md object-cover" onLoad={event=>{event.currentTarget.dataset.loaded='';}} />;
   if (!images) return thumbnail;
   return <Button variant="ghost" size="row" type="button" className="w-fit! p-0!"
     aria-label={`查看原图 · ${name}`} onClick={() => images.preview({ src, name })}>{thumbnail}</Button>;
@@ -156,12 +157,12 @@ const HistoricalMessage = memo(function HistoricalMessage({message}:{message:Rec
     const node=anchor.current;if(mounted||!node)return;
     if(typeof IntersectionObserver==='undefined'){setMounted(true);return;}
     messageObserver??=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting)pendingMessages.get(entry.target)?.();},{rootMargin:'1200px'});
-    const reveal=()=>setMounted(true);
+    const reveal=()=>{node.dataset.historyPlaceholder='mounting';setMounted(true);};
     pendingMessages.set(node,reveal);messageObserver.observe(node);
     const entry=node.closest('[data-entry-id]');entry?.addEventListener('session-entry-reveal',reveal);
     return()=>{entry?.removeEventListener('session-entry-reveal',reveal);messageObserver?.unobserve(node);pendingMessages.delete(node);if(!pendingMessages.size){messageObserver?.disconnect();messageObserver=undefined;}};
   },[mounted]);
-  return <div ref={anchor} style={mounted?undefined:{minHeight:80}}>{mounted&&<MessageContent message={message}/>}</div>;
+  return <div ref={anchor} data-history-placeholder={mounted?undefined:''} style={mounted?undefined:{minHeight:80}}>{mounted&&<MessageContent message={message}/>}</div>;
 });
 function splitAssistantTools(message:Record<string,unknown>|null|undefined):{message:Record<string,unknown>|null|undefined;body:Record<string,unknown>|null} {
   if(message?.role!=='assistant')return {message,body:null};
@@ -444,5 +445,7 @@ const ConversationContent = memo(function ConversationContent({ tree, temporary,
 
 export const Conversation = memo(function Conversation(props: Parameters<typeof ConversationContent>[0]) {
   const deferred = useDeferredValue(props);
-  return <ConversationContent {...deferred} />;
+  // Commit the first tree before revealing the viewport. Keep live updates deferred.
+  const initial = !deferred.tree.entries.length && props.tree.entries.length > 0;
+  return <ConversationContent {...(initial ? props : deferred)} />;
 });
